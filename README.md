@@ -17,7 +17,7 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Hosting | GitHub Pages. No build. |
 | The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-85` as this was written. |
+| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-86` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
@@ -151,12 +151,11 @@ Two ways in: **Continue with Google**, or a **six-digit code** emailed to you. N
 involves a password. Google needs the app on the web, because OAuth has to redirect back
 to an address — a copy of the file opened from disk has none, and says so.
 
-**Sign in before setting anything up on a reinstalled phone.** Signing in first brings
-everything back, settings and coach included. Completing setup first makes a fresh
-profile that really is newer than the one on the server, and the next sync then pushes
-it over the top. Days, weigh-ins, foods and recipes survive that, because they are rows
-of their own; your settings and coach history do not. See [Sync](#sync) and
-[Unfinished](#unfinished).
+**On a reinstalled phone, the account's settings win.** Sign in first and everything
+comes back. Go through setup first and sign in afterwards, and the same thing happens:
+a device that has never synced takes the body, goal, saved foods and coach already on
+the account, and what was typed into setup is dropped. Anything *logged* before signing
+in is kept and uploaded. See [Sync](#sync).
 
 Nothing is written to the profile until every required answer is in, so abandoning
 setup halfway leaves no half-built body behind. Anyone with a diary saved before this
@@ -1293,6 +1292,16 @@ build 85:
 The recipes that ship are written into a new device dated 1 January 1970, so a copy that
 was edited on another device always outranks the stock one.
 
+**A device joining an account takes the account's profile.** Newest-wins has one
+exception. A device that has never completed a sync, signing in to an account whose
+profile already describes a body, takes that profile whatever the timestamps say. Without
+it, a setup screen filled in a minute ago on a reinstalled phone was newer than a year
+of settings and coach history, and replaced them. The exception covers the profile only
+— days, weigh-ins, foods and recipes logged before signing in still merge row by row —
+and it does not apply when the account's profile has no weight in it, so a new account,
+or one emptied by the old fault, is still filled from the device. After its first sync a
+device is an ordinary one and its later changes win on their timestamps as before.
+
 **It never deletes by omission.** A device with nothing on it has nothing to push, so an
 empty phone cannot wipe a full server. That property is what makes a reinstall
 recoverable.
@@ -1657,7 +1666,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and eighteen tests in nine files, about half a minute. On a machine that
+A hundred and twenty tests in nine files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1671,7 +1680,7 @@ passed.
 | File | Tests | Covers |
 |---|---|---|
 | `startup.test.mjs` | 8 | First launch; launching over a state with history; every tab and sub-tab drawing; a relaunch; the recipe-id migration; a missing shipped recipe being put back; charts not creating days; the storage keys. |
-| `sync.test.mjs` | 22 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device, recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
+| `sync.test.mjs` | 24 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device — whether setup came before or after — recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
@@ -1686,12 +1695,11 @@ primary key, delete by filter — and it lives in the test process, so several p
 attach to it and each is a device on the same account. It keeps a log of every call,
 because most of what is worth asserting about a sync is what it sent.
 
-**One test is marked `todo`**: it describes behaviour the app does not yet have, runs,
-and is reported without failing the suite. It is the fault described first under
-[Unfinished](#unfinished). When that is fixed, delete the `todo` and the test becomes
-the proof.
+**A known fault that is not being fixed yet belongs in the suite as a `todo` test**:
+node's runner runs it and reports it without failing the suite, and when the fix lands
+the `todo` comes off and the test is the proof. There are none at present.
 
-**Each fix has been checked to be guarded.** For eleven of the faults the suite exists
+**Each fix has been checked to be guarded.** For twelve of the faults the suite exists
 to prevent, the fix was taken back out of `index.html` and the suite run: every one
 turned at least one test red.
 
@@ -1730,10 +1738,11 @@ Safari and pull down to reload. **Do not tell anyone to delete the app from the 
 screen** — on iOS that erases its local storage, and for anyone not signed in that is
 everything. A small version check that offers a reload would end this; it is not built.
 
-**Sign in before anything else on a reinstall.** Signing in first is safe and tested:
-body, goal and coach all come back. Going through setup first creates a profile that is
-genuinely newer than the server's, and it is pushed over the top. Rows survive;
-settings and coach history do not. Still open — see [Unfinished](#unfinished).
+**The profile is one row, and whichever copy is stamped newer replaces the other
+whole.** Twice that lost an account's settings and coach history to a blank or
+freshly set-up profile on a reinstalled phone. Both routes are closed and tested — see
+*How a change is noticed* under [Sync](#sync) — but anything new that writes to the
+profile at launch, before a sync has run, can reopen it.
 
 **Ending a sync with `save()` is an endless loop.** `save()` schedules a sync. Anything
 that runs as part of a sync must use `persist()`, which writes to the device and stops.
@@ -1763,16 +1772,6 @@ element ids. Prefixes here are short; check before adding one.
 ## Unfinished
 
 Known and unresolved, roughly in order of how much they matter.
-
-**Setting up before signing in, on a device that has never synced, replaces the
-settings on the server.** The profile that setup creates is a real change with a real
-timestamp, newer than the server's, so newest-wins sends it up: the body, the goal, the
-saved foods and the coach's history on the server are overwritten. Days, weigh-ins,
-foods and recipes are not touched. The first screen asks for sign-in before setup, so
-this takes skipping that screen. The fix is a rule — a device that has never completed a
-sync takes an existing server profile instead of offering its own — and it was left
-because it changes which copy wins, which is the owner's decision and not a bug fix.
-`tests/sync.test.mjs` has the test, marked `todo`.
 
 **No update mechanism.** Above.
 
@@ -1822,9 +1821,9 @@ from whoever owns the other app.
 ## How this document was checked
 
 This file was rewritten on 28 December 2026 against commit `6324f4d`, for a handover,
-and written to be audited. It was revised the same day for build 85, which added the
-test suite and the sync fixes; [Testing](#testing), [Sync](#sync),
-[Unfinished](#unfinished) and this section describe that build. What stands behind each
+and written to be audited. It was revised the same day for builds 85 and 86, which
+added the test suite and the sync fixes; [Testing](#testing), [Sync](#sync),
+[Unfinished](#unfinished) and this section describe build 86. What stands behind each
 kind of claim:
 
 **Checked mechanically against the code** — sixty assertions, all passing, run with the
@@ -1882,8 +1881,9 @@ turned up six more, five in the same code and one in the coach, all fixed in bui
 sent straight back, a blank profile overwriting the real one, the stock copy of a
 shipped recipe overwriting an edited one, a deletion note stranded on the device that
 made it, and the coach's one-off repair re-running against a base that was already
-right. One more was found and left, for the reason given under
-[Unfinished](#unfinished).
+right. One more — setup before sign-in on a reinstall replacing the account's settings
+— was a question of which copy should win, was put to the owner, and was fixed in build
+86 on the answer that the account's does.
 
 ## Sources
 

@@ -331,23 +331,46 @@ app('setting up before signing in on a reinstall does not lose recipes, days or 
   assert.equal(srv.keys('et_recipes').length, 9);
 });
 
-app('setting up before signing in on a reinstall keeps the settings already on the server',
-  { todo: 'Known fault. A profile created by setup on the new device is stamped newer than the one ' +
-          'on the server and replaces it: settings and coach history are lost. Rows are unaffected. ' +
-          'See "Sign in before anything else on a reinstall" under Traps in the README.' },
-  async ({ open, server }) => {
-    const srv = server(), a = await open({ server: srv });
-    await a.evaluate(() => {
-      S.profile.goal = 'gain';
-      S.coach = { on: true, target: 9000, last: todayISO(), history: [{ d: todayISO(), from: 8800, to: 9000, rate: 0, want: 0, logged: 7 }] };
-      save();
-    });
-    await sync(a);
-    const b = await open({ server: srv });         // goes through setup first
-    await sync(b);
-    assert.equal(srv.row('et_profile', 'u1').data.p.goal, 'gain');
-    assert.equal(srv.row('et_profile', 'u1').data.coach.on, true);
+app('setting up before signing in on a reinstall keeps the settings already on the server', async ({ open, server }) => {
+  const srv = server(), a = await open({ server: srv });
+  await a.evaluate(() => {
+    S.profile.goal = 'gain';
+    S.coach = { on: true, seedFixed: 1, target: 9000, last: todayISO(), history: [{ d: todayISO(), from: 8800, to: 9000, rate: 0, want: 0, logged: 7 }] };
+    save();
   });
+  await sync(a);
+  const b = await open({ server: srv });         // goes through setup first: a newer profile, goal 'lean'
+  await b.evaluate(() => { day(todayISO()).meals.lunch.push({ name: 'Eaten before signing in', kj: 2000, p: 20, f: 10, c: 60, grams: 300, m: {} }); save(); });
+  await sync(b);
+  assert.equal(srv.row('et_profile', 'u1').data.p.goal, 'gain');
+  assert.equal(srv.row('et_profile', 'u1').data.coach.on, true);
+  assert.equal(srv.row('et_profile', 'u1').data.coach.history.length, 1);
+  assert.equal(await b.evaluate(() => S.profile.goal), 'gain', 'the account\'s settings arrive on the new device');
+  assert.equal(await b.evaluate(() => S.coach.target), 9000);
+  assert.equal(await b.evaluate(() => S.days[todayISO()].meals.lunch.length), 1, 'what was logged before signing in is kept');
+  assert.ok(srv.keys('et_days').includes(await iso(b)), 'and uploaded');
+});
+
+app('once a device has synced, its later changes to the settings win as before', async ({ open, server }) => {
+  const srv = server(), a = await open({ server: srv }); await sync(a);
+  const b = await open({ server: srv }); await sync(b);
+  await b.waitForTimeout(15);
+  await b.evaluate(() => { S.profile.goal = 'cut'; save(); });
+  await sync(b);
+  assert.equal(srv.row('et_profile', 'u1').data.p.goal, 'cut');
+  await sync(a);
+  assert.equal(await a.evaluate(() => S.profile.goal), 'cut');
+});
+
+app('an account with no body on it yet is filled from the device that signs in', async ({ open, server }) => {
+  const srv = server();
+  srv.put('et_profile', { user_id: 'u1', data: { p: { unit: 'kcal' }, coach: { on: false, target: null, history: [] } },
+                          updated_at: new Date(Date.now() - 86400000).toISOString() });
+  const a = await open({ server: srv });
+  await sync(a);
+  assert.ok(+srv.row('et_profile', 'u1').data.p.wt > 0, 'a blank profile on the server does not wipe a real setup');
+  assert.ok(+(await a.evaluate(() => S.profile.wt)) > 0);
+});
 
 app('a deletion made offline still reaches other devices when the server profile is newer', async ({ open, server }) => {
   const srv = server(), a = await open({ server: srv });

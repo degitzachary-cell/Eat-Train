@@ -14805,7 +14805,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-85';
+var APP_VERSION = '2026.12.28-86';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -15185,7 +15185,14 @@ function syncNow(){
         }
       });
     }
-    var tookProfile = rProf.length && tsOf(rProf[0].updated_at) > (S.profileU || 0);
+    /* A device that has never finished a sync is joining an account, not
+       editing one. If the account already describes a body, that profile wins
+       whatever the clock says: a setup screen filled in a minute ago on a
+       reinstalled phone is newer than a year of settings and coach history,
+       and must not replace them. An account with no body on it yet — a new
+       one, or one emptied by the old fault — is still filled from here. */
+    var joining = !S.lastSync && rProf.length && +(((rProf[0].data || {}).p || {}).wt) > 0;
+    var tookProfile = rProf.length && (joining || tsOf(rProf[0].updated_at) > (S.profileU || 0));
     if (tookProfile){
       var d = rProf[0].data || {};
       if (d.p) S.profile = d.p;
