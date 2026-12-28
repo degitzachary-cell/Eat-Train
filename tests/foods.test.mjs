@@ -209,7 +209,7 @@ app('the two ways out of a list are always on screen', async ({ open }) => {
   const page = await open();
   await search(page, 'ab');
   const short = await page.evaluate(() => document.getElementById('search-foot').textContent);
-  assert.match(short, /Not there\? Scan nutrition panel or barcode/);
+  assert.match(short, /Not there\?\s*Scan nutrition panel\s*Barcode/);
   assert.doesNotMatch(short, /Open Food Facts/, 'the lookup waits for three characters');
   await search(page, 'abc');
   assert.match(await page.evaluate(() => document.getElementById('search-foot').textContent), /Search Open Food Facts for .abc/);
