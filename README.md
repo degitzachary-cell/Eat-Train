@@ -17,7 +17,7 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Hosting | GitHub Pages. No build. |
 | The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-86` as this was written. |
+| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-88` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
@@ -69,8 +69,8 @@ custom properties, `--kb` and `--vvh`, are kept current from `visualViewport` re
 scroll. While a search is being typed above a keyboard the category chips collapse to
 give the results the room, unless one of them is doing the filtering.
 
-**Getting a new version onto an installed phone** is the one thing here that is not
-automatic — see [Traps](#traps). Do not delete the app to force an update.
+**It opens with no signal**, after one visit online. A service worker, `sw.js`, holds a
+copy of the app and opens that first. See [Updates and offline](#updates-and-offline).
 
 ## Look
 
@@ -1369,7 +1369,7 @@ device except what you send deliberately: a product search, on a tap.
 | Sync | your diary, weigh-ins, foods, recipes and profile | Supabase | signed in — four seconds after any change, and at launch |
 | Label reader | one photograph | Supabase, then Anthropic | each time you tap to read a panel; needs a sign-in |
 | Product lookup | the search text or barcode, nothing else | Open Food Facts, or the proxy | each time you tap the lookup |
-| Fonts | an ordinary font request | Google Fonts | at load, when online |
+| Fonts | an ordinary font request | Google Fonts | at load, until the device holds a copy |
 
 Nothing else. No analytics, no telemetry, no identifiers on a lookup.
 
@@ -1421,6 +1421,7 @@ sign-in, and the product lookup fails with a message.
 | | |
 |---|---|
 | `index.html` | The whole app: markup, styles, script, and the food tables as text blocks inside the script. |
+| `sw.js` | The service worker: opening with no signal, and fetching new builds. Must sit beside `index.html`. |
 | `manifest.webmanifest`, `icon-180.png`, `icon-192.png`, `icon-512.png` | What makes it installable. The PNGs must be real files — see [On a phone](#on-a-phone). |
 | `.nojekyll` | Tells GitHub Pages to serve the files as they are. |
 | `docs/COACH_REPORT_SPEC.md` | The content specification the coach report was built from. |
@@ -1457,11 +1458,31 @@ foot of the **Account & data** sheet, beside the address the page was served fro
 again in lookup error messages. It is the only way anyone — including you — can tell
 which build a phone is actually running.
 
-**There is no cache-busting and no service worker.** See the first entry under
-[Traps](#traps).
+### Updates and offline
 
-To run it locally, open `index.html`. Everything works from `file://` except three
-things that need a real origin: the camera, Google sign-in, and email sign-in links.
+`sw.js` holds one copy of `index.html`, with the icons and manifest. Every open is served
+from that copy at once. Behind it, the worker asks the site whether it has a different
+file. If it has, the new file replaces the held one and is what the next open gets.
+
+The page asks too, at launch and when the app comes back to the front, at most every ten
+minutes. If the worker holds a different build, the header shows *A new version is ready*
+with **Later** and **Reload**. Later hides it for that build; the next open gets it anyway.
+
+- **There is nothing to bump in `sw.js`.** It compares the whole file. `APP_VERSION` only
+  decides whether the prompt shows: forget to bump it and the build still arrives, one
+  open later, unannounced.
+- **A broken build can be replaced.** The worker checks on every open without the page's
+  help, so a build that throws at start-up still picks up the fix. It takes two opens.
+- **Only a whole copy of the app is kept.** An error, a Wi-Fi sign-in page or a file cut
+  short is ignored, and the held copy stays.
+- **Sync and lookups never go through the cache.** Google Fonts files are held from the
+  second open. Before that, an offline open uses the system fonts.
+- **To remove the worker, ship a `sw.js` that unregisters itself.** Deleting the file
+  leaves the old one running on every phone that has it.
+
+To run it locally, open `index.html`. Everything works from `file://` except four
+things that need a real origin: the camera, Google sign-in, email sign-in links, and the
+service worker, which a file on disk does not need.
 
 ## Supabase
 
@@ -1666,7 +1687,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and twenty tests in nine files, about half a minute. On a machine that
+A hundred and twenty-eight tests in ten files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1688,6 +1709,7 @@ passed.
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
+| `update.test.mjs` | 8 | Opening with the site unreachable, a new build being offered and taken, a broken build being replaced, and bad responses never replacing the held copy. Runs against a small local web server, because a service worker needs a real address. |
 
 **Sync is tested against a stand-in server**, `FakeServer` in `tests/lib.mjs`. It is
 enough of PostgREST to run the app's own `syncNow()` unmodified — select, upsert on the
@@ -1721,7 +1743,7 @@ Practices worth keeping, each learned from a bug that got through:
 **What the suite does not cover**, and nothing short of a phone does: the camera, the
 barcode decoder against real packaging, the real keyboard (the tests fake the viewport
 it shrinks, which checks the arithmetic and the CSS and not iOS), the status-bar inset,
-the share sheet, and the label reader against a real photograph — the tests replay what
+the share sheet, the service worker in a real home-screen app, and the label reader against a real photograph — the tests replay what
 the model returns, in the wire format the proxy relays, and do not call it. Nor does it
 touch the live Supabase project: the row-level security policies are checked by reading
 them, not by trying to break them.
@@ -1730,13 +1752,12 @@ them, not by trying to break them.
 
 Things that have gone wrong, and will again if forgotten.
 
-**An installed phone keeps running the old file.** There is no service worker and no
-cache-busting, so an update arrives whenever the browser decides to revalidate —
-promptly in a tab, sometimes not for a long while in a home-screen app. Check the build
-at the foot of **Account & data** before believing a fix has landed. To force it: open the site in
-Safari and pull down to reload. **Do not tell anyone to delete the app from the home
-screen** — on iOS that erases its local storage, and for anyone not signed in that is
-everything. A small version check that offers a reload would end this; it is not built.
+**A phone on build 86 or earlier has no service worker yet.** It gets one the first time it
+loads a later build, and that first load still waits on the browser: promptly in a tab,
+sometimes not for a long while in a home-screen app. Check the build at the foot of
+**Account & data**. To force it, open the site in Safari and pull down to reload. **Do not
+tell anyone to delete the app from the home screen**: on iOS that erases its local
+storage, and for anyone not signed in that is everything.
 
 **The profile is one row, and whichever copy is stamped newer replaces the other
 whole.** Twice that lost an account's settings and coach history to a blank or
@@ -1772,8 +1793,6 @@ element ids. Prefixes here are short; check before adding one.
 ## Unfinished
 
 Known and unresolved, roughly in order of how much they matter.
-
-**No update mechanism.** Above.
 
 **The coach on the one active account reads off, with no target and no history.** It was
 on, with a base and one adjustment, until the day a start-up crash was fixed. Nobody
@@ -1823,7 +1842,8 @@ from whoever owns the other app.
 This file was rewritten on 28 December 2026 against commit `6324f4d`, for a handover,
 and written to be audited. It was revised the same day for builds 85 and 86, which
 added the test suite and the sync fixes; [Testing](#testing), [Sync](#sync),
-[Unfinished](#unfinished) and this section describe build 86. What stands behind each
+[Unfinished](#unfinished) and this section describe build 86. Build 88 added the service
+worker, and the sections on updates and offline were rewritten with it. What stands behind each
 kind of claim:
 
 **Checked mechanically against the code** — sixty assertions, all passing, run with the
@@ -1834,7 +1854,7 @@ the portion steps, every constant quoted (the 8% cap, the seven-day check-in, th
 ten-day half-life, 32,200 kJ/kg, the sweat rate, the fluid targets, the nominal capsule,
 the search weights and caps, the sync delay, the deletion and history caps, the coverage
 and span gates), the model name and request limits, the storage keys, every button label
-quoted in the text, the absence of any print-dialog call or service worker, and that
+quoted in the text, the absence of any print-dialog call, and that
 every internal link in this file resolves.
 
 **Checked against the live database** on the same day: the five tables with their
