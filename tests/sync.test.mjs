@@ -409,3 +409,22 @@ app('the fake server behaves like the one it stands in for', async () => {
   s.handle('et_weights?user_id=eq.u1&d=eq.2026-01-01', { method: 'DELETE' });
   assert.equal(s.keys('et_weights').length, 0, 'user_id=eq. is not mistaken for d=eq.');
 });
+
+app('a renamed food does not come back under its old name', async ({ open, server }) => {
+  const srv = server();
+  const a = await open({ server: srv });
+  await a.evaluate(async () => {
+    S.custom.push({ id: 'c0', name: 'Cream cheese', cat: 'Your foods', kj: 403, p: 10, f: 4, sat: 2, c: 5, sug: 4, fib: 0, na: 300, alc: 0 });
+    S.fav = ['Cream cheese'];
+    invalidateFoods(); save(); await syncNow();
+    openCustom(0);
+  });
+  await a.fill('#c-name', 'Bulls cottage');
+  await a.click('#c-save');
+  await a.evaluate(() => syncNow());
+  const b = await open({ server: srv });
+  await b.evaluate(() => syncNow());
+  for (const p of [a, b]) assert.deepEqual(await p.evaluate(() => S.custom.map(f => f.name)), ['Bulls cottage']);
+  assert.deepEqual(await a.evaluate(() => S.fav), ['Bulls cottage']);
+  assert.deepEqual([...srv.t.et_foods.keys()], ['Bulls cottage']);
+});

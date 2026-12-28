@@ -12,6 +12,7 @@ const KC = 4.184;
 /* A week that was logged and a trend that is falling, so a check-in is allowed. */
 const week = (page, { logged = 7, trainTodayKcal = 0 } = {}) => page.evaluate(([logged, train, e, KC]) => {
   const t = todayISO();
+  S.days = {};
   for (let i = 1; i <= logged; i++) day(shiftISO(t, -i)).meals.dinner.push(e);
   S.weights = [];
   for (let i = 20; i >= 0; i -= 2) S.weights.push({ d: shiftISO(t, -i), kg: 77.2 - (20 - i) * 0.023 });
@@ -38,11 +39,11 @@ app('protein and fat are fixed per kilogram, so carbohydrate takes up the rest',
   const page = await open();
   const r = await page.evaluate(() => {
     const kg = bodyKg(), m = macroTargets(10000);
-    return { kg, m, back: m.p * 17 + m.f * 37 + m.c * 16 };
+    return { kg, m, back: m.p * 17 + m.f * 37 + m.c * 17 + 30 * 8 };
   });
   assert.ok(Math.abs(r.m.p - 1.8 * r.kg) < 0.01);
   assert.ok(Math.abs(r.m.f - 0.9 * r.kg) < 0.01);
-  assert.ok(Math.abs(r.back - 10000) < 1, 'the three add back up to the target');
+  assert.ok(Math.abs(r.back - 10000) < 1, 'hitting all three, and the 30 g of fibre, lands on the target and not above it');
 });
 
 app('the first check-in on a training day does not put the training into the base', async ({ open }) => {
@@ -71,13 +72,13 @@ app('it will not adjust on a week that was not logged', async ({ open }) => {
   assert.equal(await page.evaluate(() => coachProposal().ok), true, 'five of seven is enough');
 });
 
-app('logged days are a gate and not an input', async ({ open }) => {
+app('a day that was not logged is not a day of eating nothing', async ({ open }) => {
   const page = await open();
   await week(page, { logged: 5 });
   const five = await page.evaluate(() => coachProposal().delta);
   await week(page, { logged: 7 });
   const seven = await page.evaluate(() => coachProposal().delta);
-  assert.ok(Math.abs(five - seven) < 1, 'the adjustment comes from weigh-ins alone');
+  assert.ok(Math.abs(five - seven) < 1, 'a skipped day is left out, never averaged in as a day of eating nothing');
 });
 
 app('it needs a trend to read', async ({ open }) => {
@@ -154,4 +155,96 @@ app('the rates each goal implies', async ({ open }) => {
     [0.8, 0.9, 1, 1.1]);
   assert.deepEqual(await page.evaluate(() => [GOAL_RATE.cut, GOAL_RATE.lean, GOAL_RATE.maintain, GOAL_RATE.gain]),
     [-0.0075, -0.0035, 0, 0.0025]);
+});
+
+/* Three weeks of eating `kcal` a day and training `train` of it, at a steady weight. */
+const steady = (page, { kcal, train = 0, target = 2000, goal = 'cut', slope = 0 }) => page.evaluate(([kcal, train, target, goal, slope, e, KC]) => {
+  const t = todayISO();
+  S.profile.goal = goal; S.days = {};
+  for (let i = 1; i <= 21; i++) {
+    day(shiftISO(t, -i)).meals.dinner.push({ ...e, kj: kcal * KC });
+    if (train) day(shiftISO(t, -i)).workouts.push({ type: 'run', name: 'Run', mins: 60, kj: train * KC });
+  }
+  S.weights = [];
+  for (let i = 21; i >= 0; i--) S.weights.push({ d: shiftISO(t, -i), kg: 80 + (21 - i) * slope });
+  S.coach = { on: true, target: target * KC, last: null, history: [], seedFixed: 1 };
+  save(); renderAll();
+}, [kcal, train, target, goal, slope, entry(), KC]);
+
+app('eating over a target that is right does not get it cut', async ({ open }) => {
+  const page = await open();
+  await steady(page, { kcal: 2600 });                     // holding weight on 2,600, asked for 2,000
+  const p = await page.evaluate(() => coachProposal());
+  assert.equal(p.ok, true);
+  /* 2,600 burnt, less 0.6 kg a week, is about 1,940: near enough where it was. It used to go to 1,840. */
+  assert.ok(Math.abs(p.burn / KC - 2600) < 5, 'what they burn is read from what they ate');
+  assert.ok(Math.abs(p.next / KC - (2600 - 80 * 0.0075 * 32200 / KC / 7)) < 10);
+  assert.ok(p.next / KC > 1900);
+  assert.match(p.why, /600 Cal a day over target, and that is allowed for/);
+});
+
+app('a check-in does not count training you ate for as overeating', async ({ open }) => {
+  const page = await open();
+  await steady(page, { kcal: 2700, train: 700, goal: 'maintain' });
+  const r = await page.evaluate(() => ({ p: coachProposal(), a: coachAdherence() }));
+  assert.ok(Math.abs(r.p.delta / KC) < 5, 'a 2,000 rest day and a 700 Cal run is exactly 2,700');
+  assert.equal(r.a.onTarget, 7);
+});
+
+app('breakfast and nothing else is not a logged day', async ({ open }) => {
+  const page = await open();
+  await steady(page, { kcal: 2000, goal: 'maintain' });
+  const r = await page.evaluate(KC => {
+    for (const i of [2, 5]) day(shiftISO(todayISO(), -i)).meals.dinner[0].kj = 350 * KC;
+    save();
+    return coachProposal();
+  }, KC);
+  assert.equal(r.adh.logged, 5);
+  assert.ok(Math.abs(r.delta / KC) < 5);
+});
+
+app('one mistyped weigh-in moves nothing, and says it was left out', async ({ open }) => {
+  const page = await open();
+  await steady(page, { kcal: 2000, goal: 'maintain', slope: -0.04 });
+  const r = await page.evaluate(() => {
+    const before = [trendRate(21), bodyKg()];
+    S.weights.find(w => w.d === shiftISO(todayISO(), -4)).kg = 97.4; save(); renderAll();
+    const mid = [trendRate(21), bodyKg()];
+    S.weights.at(-1).kg = 69; save();
+    return { before, mid, last: bodyKg(), list: document.getElementById('wt-list').textContent };
+  });
+  assert.ok(Math.abs(r.before[0] - r.mid[0]) < 0.03 && Math.abs(r.before[1] - r.mid[1]) < 0.05);
+  assert.ok(Math.abs(r.last - r.before[1]) < 0.1, 'the newest reading too, until others agree with it');
+  assert.match(r.list, /not counted/);
+});
+
+app('a real change of weight counts once it is confirmed', async ({ open }) => {
+  const page = await open();
+  const kg = await page.evaluate(() => {
+    const t = todayISO();
+    S.weights = [];
+    for (let i = 30; i >= 0; i--) S.weights.push({ d: shiftISO(t, -i), kg: i > 10 ? 80 : 75 });
+    save();
+    return [soundWeights().length, bodyKg()];
+  });
+  assert.equal(kg[0], 31);
+  assert.ok(kg[1] < 78);
+});
+
+app('measured expenditure is not raised by training it has not seen yet, or by today', async ({ open }) => {
+  const page = await open();
+  const r = await page.evaluate(([e, KC]) => {
+    const t = todayISO();
+    S.days = {}; S.weights = []; S.profile.useMeasured = true;
+    for (let i = 1; i <= 12; i++) {
+      day(shiftISO(t, -i)).meals.dinner.push({ ...e, kj: 3000 * KC });
+      day(shiftISO(t, -i)).workouts.push({ type: 'run', name: 'Run', mins: 60, kj: 600 * KC });
+      S.weights.push({ d: shiftISO(t, -i), kg: 76 });
+    }
+    day(t).meals.breakfast.push({ ...e, kj: 400 * KC });
+    save();
+    return [measured().tdee / KC, measuredBaseline() / KC];
+  }, [entry(), KC]);
+  assert.ok(Math.abs(r[0] - 3000) < 5, 'today\'s breakfast is not a day');
+  assert.ok(Math.abs(r[1] - 2400) < 5, 'twelve days of training taken off twelve days of food');
 });
