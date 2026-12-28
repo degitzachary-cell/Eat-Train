@@ -1,8 +1,50 @@
 # TrueCount
 
-Every kilojoule, honestly kept. A calorie and training tracker in a single HTML file, built on **AUSNUT 2023** and the
-**Australian Food Composition Database, Release 3** (FSANZ). No build step, no server,
-no account — open `index.html` and it works, including with no signal.
+Every kilojoule, honestly kept. A calorie and training tracker in a single HTML file,
+built on **AUSNUT 2023** and the **Australian Food Composition Database, Release 3**
+(FSANZ).
+
+The app itself needs nothing: open `index.html` and it works, with no account and no
+signal, and keeps working that way indefinitely. Three things are layered on top for
+anyone who wants them, and each degrades to nothing when it is absent — **sync** to a
+Supabase project when you sign in, a **label reader** that sends one photograph to a
+model on an explicit tap, and a **branded-product lookup** against Open Food Facts.
+
+| | |
+|---|---|
+| Live site | <https://degitzachary-cell.github.io/Eat-Train/> |
+| Repository | `degitzachary-cell/Eat-Train`, branch `main` |
+| Hosting | GitHub Pages. No build. |
+| The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
+| Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
+| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.09.09-84` as this was written. |
+| This document | describes the app at commit `6324f4d` (9 September 2026) |
+
+**Contents.** The first half explains what the app does and why each part is built the
+way it is. The second half — [Operating it](#operating-it) onward — is for whoever runs
+it: the architecture, the database, the keys, how to deploy, how to change the food data,
+what is not tested, and what is unfinished.
+
+1. [On a phone](#on-a-phone) · [Look](#look) · [What it does](#what-it-does) ·
+   [First run](#first-run)
+2. [The food data](#the-food-data) · [Portions](#portions) · [Search](#search) ·
+   [Derived foods](#derived-foods) · [Eating out](#eating-out) ·
+   [Supermarket products](#supermarket-products)
+3. [Barcode scanning](#barcode-scanning) · [The search sheet](#the-search-sheet) ·
+   [Reading the panel](#reading-the-panel) · [Supplements](#supplements) ·
+   [Live lookup](#live-lookup) · [Bulk import](#bulk-import)
+4. [Water](#water) · [Running](#running) · [Moving food between meals](#moving-food-between-meals) ·
+   [Vitamins and minerals](#vitamins-and-minerals) · The ⓘ
+5. [Coach](#coach) · [The coach report](#the-coach-report) · [Recipes](#recipes) ·
+   [How the energy maths works](#how-the-energy-maths-works)
+6. [Sync](#sync) · [Your data](#your-data)
+7. [Operating it](#operating-it) · [Architecture](#architecture) ·
+   [Repository layout](#repository-layout) · [Deploying](#deploying) ·
+   [Supabase](#supabase) · [Keys and secrets](#keys-and-secrets) ·
+   [State on the device](#state-on-the-device) · [Changing the food data](#changing-the-food-data) ·
+   [Testing](#testing) · [Traps](#traps) · [Unfinished](#unfinished) ·
+   [How this document was checked](#how-this-document-was-checked)
+8. [Sources](#sources)
 
 ## On a phone
 
@@ -17,6 +59,18 @@ SVG favicon in the head still does the browser tab, where it stays sharp at any 
 The mark is redrawn rather than scaled for the icon: a 1.5px ring on a 96-unit canvas is
 under two device pixels at 180px. Same forms, heavier strokes, and pulled in to 72% so it
 survives both iOS's corner rounding and Android's maskable crop.
+
+**Sheets sit above the keyboard.** iOS does not shrink the page when the keyboard opens;
+it scrolls the focused field into view and leaves anything fixed to the bottom of the
+window behind the keys — which is where a two-row result list under a search field used
+to go. Sheets are pinned to the bottom of the *visual* viewport instead and capped at its
+height, less the status-bar inset so the close button never ends up behind the clock. Two
+custom properties, `--kb` and `--vvh`, are kept current from `visualViewport` resize and
+scroll. While a search is being typed above a keyboard the category chips collapse to
+give the results the room, unless one of them is doing the filtering.
+
+**Getting a new version onto an installed phone** is the one thing here that is not
+automatic — see [Traps](#traps). Do not delete the app to force an update.
 
 ## Look
 
@@ -38,22 +92,34 @@ Five tabs, ordered by how often you actually use them. Where a tab runs long it 
 into sub-sections rather than a three-storey scroll — and where it does not, it is left
 alone, because a diary is meant to scroll.
 
-- **Today** — the log. Energy budget, the weekly check-in when one is due, a weigh-in
-  prompt until you have, macros, vitamins and minerals, meals and training.
-- **Train** — one card, one session: Run, Workout, Other or Lift. Plus steps.
+- **Today** — the log. The energy budget sits above everything, with the weekly check-in
+  when one is due and a weigh-in prompt until you have. *Overview* is the day at a
+  glance: macros, water, meals, training. *Log* is where you enter them. *Nutrition* is
+  macros in full, then vitamins and minerals, with a badge on the tab counting how many
+  are short.
+- **Train** — one card, one session: Run, Lift or Other, with the sets underneath.
+  *Session*, *Steps*, and the day's *Log*.
 - **Recipes** — what to cook, opening on what fits what is left of today.
-- **Progress** — where you go to review: the coach check-in and its evidence, measured
-  expenditure, 14-day energy, weight trend, composition, weekly averages, and the
-  weigh-in form with its history.
-- **Me** — who you are and how the maths is set up: account, markers, composition,
-  resting-rate model, daily activity, coach and goal, and the resulting numbers — always
-  for today, not for whichever day the diary happens to be showing.
+- **Progress** — where you go to review. The coach check-in and its evidence, and the
+  **coach report**, sit above three sub-sections: *Trend* (weight trend and
+  composition), *Weigh in* (the form and its history) and *Energy* (measured metabolism,
+  the 14-day chart, weekly averages).
+- **Me** — who you are and how the maths is set up: *You* (account, markers, body
+  composition), *Model* (the resting-rate equation and daily activity), *Energy* (the
+  resulting numbers — always for today, not for whichever day the diary happens to be
+  showing) and *Targets* (coach and goal).
+
+Three controls live in the header rather than in a tab. **kJ / Cal** switches the unit
+everywhere at once; nothing is stored in Calories, so it is a display choice and can be
+flipped at any time. The **fork** opens the food database. The **cylinder** opens
+account, sync and backup — and, at its foot, the build number and the address the page
+was served from.
 
 **The food database** is not a tab. You never set out to visit a food library — you hit
 it mid-flow when something is missing, so it lives behind a glyph in the header, and
-every search result list ends with *"Not there? Scan or add it"*. That is the moment
-you find out, so that is where the offer belongs. Recipes used to live there too, which
-was the wrong shelf: choosing dinner is a thing you set out to do.
+every search result list ends with *"Not there? Scan nutrition panel or barcode"*. That
+is the moment you find out, so that is where the offer belongs. Recipes used to live
+there too, which was the wrong shelf: choosing dinner is a thing you set out to do.
 
 ## First run
 
@@ -81,13 +147,25 @@ phone is not made to re-enter a body the server is already holding — and if th
 it, setup closes as soon as the sync brings that body back. Every screen that offers
 sign-in also offers a way past it.
 
+Two ways in: **Continue with Google**, or a **six-digit code** emailed to you. Neither
+involves a password. Google needs the app on the web, because OAuth has to redirect back
+to an address — a copy of the file opened from disk has none, and says so.
+
+**Sign in before setting anything up on a reinstalled phone.** Completing setup first
+stamps a fresh profile as newer than the one on the server, and the next sync then
+pushes it over the top. Days, weigh-ins, foods and recipes survive that, because they are
+rows of their own; your settings and coach history do not. See [Sync](#sync).
+
 Nothing is written to the profile until every required answer is in, so abandoning
 setup halfway leaves no half-built body behind. Anyone with a diary saved before this
 existed is not sent through it.
 
 ## The food data
 
-**4,127 foods**, every value straight from the official FSANZ workbooks.
+**4,153 foods.** 4,127 of them are straight from the official FSANZ workbooks, value for
+value. The other 26 are kept in two small blocks of their own and say what they are
+wherever they appear: four [derived foods](#derived-foods) and twenty-two restaurant
+dishes under [Eating out](#eating-out).
 
 The base is **AUSNUT 2023**, the survey database: 3,741 foods, and unlike AFCD it does
 not stop at raw commodities. Lasagne, pad thai, a Big Mac, a flat white with reduced-fat
@@ -113,8 +191,23 @@ good deal of what it inherits.
 
 AUSNUT also carries three fats AFCD did not: long-chain omega-3 (EPA + DPA + DHA),
 linoleic acid and alpha-linolenic acid. All three are tracked alongside the other
-twenty micronutrients, against the NHMRC Adequate Intakes. The 386 carried-over AFCD
-foods sit at zero for those three, which is the only honest value available for them.
+micronutrients, against the NHMRC Adequate Intakes. The 386 carried-over AFCD foods sit
+at zero for those three, which is the only honest value available for them.
+
+Each food carries **27 values beyond the macros**, in a fixed order that is also the
+column order of the data: calcium, iron, magnesium, phosphorus, potassium, zinc,
+selenium, iodine, vitamins A, C, D and E, thiamin, riboflavin, niacin, folate, B6, B12,
+cholesterol, caffeine, long-chain omega-3, linoleic acid, alpha-linolenic acid, free
+sugars, trans fat, preformed retinol and folic acid. The last two exist so an upper limit
+can be checked against the form it was written for — see
+[Vitamins and minerals](#vitamins-and-minerals).
+
+The 25 categories, by count: Meat & dishes 708, Grain dishes 542, Vegetables 485, Grains
+362, Seafood 253, Dairy 237, Drinks 228, Fruit 225, Sports & diet 140, Confectionery 124,
+Sauces 112, Plant-based 90, Nuts & seeds 84, Sweets 77, Herbs & spices 72, Legumes 67,
+Fats & oils 66, Alcohol 65, Soup 65, Eggs 43, Snacks 42, Infant foods 31, Eating out 22,
+Game meat 11, Supplements 2. Your own foods add **Your foods**, and a bulk import adds
+**Packaged**.
 
 ## Portions
 
@@ -126,9 +219,9 @@ same size collapse to one entry, since a 330 mL can and a 330 mL bottle are the 
 portion. Liquids are offered in millilitres to match their basis, so a beer reads as a
 330 mL can rather than the 333 g it weighs.
 
-Behind those sits the original rule table, matched against the food name, for the 1,523
-foods FSANZ has no measures for and for the local sizes it never recorded — AUSNUT has
-no schooner, middy or pint. Where both apply the FSANZ weight comes first and the rule
+Behind those sits the original rule table — 104 patterns matched against the food name —
+for the 1,523 foods FSANZ has no measures for and for the local sizes it never recorded:
+AUSNUT has no schooner, middy or pint. Where both apply the FSANZ weight comes first and the rule
 is dropped if it lands within 8% of it, so beer offers can, bottle, schooner, middy and
 pint without offering the same volume twice.
 
@@ -137,23 +230,59 @@ serve for its category: 75 g of vegetables, 150 g of fruit, 65 g of cooked meat.
 food also keeps a plain 100 g option and free gram entry, so nothing is ever
 un-loggable.
 
+A food you made yourself is portioned the way you entered it: one **serve** at the size
+its panel printed, in grams or millilitres, then 100 of the same unit, then a free
+amount. A supplement is portioned in **capsules or tablets** — see
+[Supplements](#supplements).
+
+## Search
+
 Search is built for the gap between how FSANZ writes names and how people type them.
 It says "Nut, almond" and "Bread, from white flour, sour dough"; you can type
 "almonds" and "sourdough". Each term is tried verbatim, then singularised, then with
-spacing and punctuation stripped, each fallback ranked below the last. A small synonym
-table covers the rest — yogurt, snags, roo, avo, chook, spuds, fries, cookie.
+spacing and punctuation stripped, each fallback ranked below the last. A term at the
+start of the name outranks one at the start of a later word, which outranks one buried
+mid-word; a term that lands right before a comma is treated as naming the food itself,
+which is what keeps "Banana, cavendish, peeled" above "Banana chip".
 
-### Derived foods
+Two tables cover the rest. **Thirty synonyms** map single words — yogurt, snags, roo,
+avo, chook, spuds, fries, cookie. **Fifty-four phrases** map names of more than one word,
+and names in another script, onto the words the data uses. Twenty-six are Australian
+English — *flat white*, *long black*, *weet bix*, *meat pie*, *hot chips*, *protein
+shake*, *maccas*, *parma*, *sanga*, *cuppa*, *stubby*, *tinnie*, and *yum cha* for dim
+sum. Twenty-eight are Chinese, so 点心, 小笼包, 虾饺, 烧卖, 叉烧包, 蛋挞, 凤爪, 萝卜糕,
+生煎 and 凉面 each find the dish. The Chinese is held in the source as `\uXXXX` escapes
+and not as literal characters, so an edit made in an editor that mangles encodings
+cannot quietly break it.
+
+**Search knows which meal you are adding to.** One flat recent list cannot say that
+porridge is a breakfast food and last night's cumin lamb is not. Each meal keeps its own
+tally of what goes there — how often, and when it last did — and the list you open on the
+way to breakfast is your breakfasts, most-eaten first. The score is frequency first with
+a nudge for recency (`min(count, 30) × 12 + max(0, 24 − days since)`), so something eaten
+twenty times does not fall behind a one-off just because the one-off was yesterday.
+
+Saved foods stay pinned above that list, because starring something is a deliberate act.
+The flat recent list fills in behind it, so nothing you have used lately disappears from
+a meal you are new to. While you are typing, meal history is a **bounded lift and not an
+override** — at most 27 points against the 100 a leading-word match earns — which puts
+your oats above the other nine oats and still lets a better name match win. Each meal
+remembers at most 60 foods; the least used and least recent go first.
+
+## Derived foods
 
 A composition table reports the **edible portion** — the part conventionally eaten — and
 publishes the refuse separately. That is why there is no banana with skin, no orange with
 peel and no kiwifruit that has not been peeled first. AUSNUT then only codes what the
 national survey heard reported, and nobody reported an unpeeled one. Between them those
-two rules leave a real gap: FSANZ has exactly two kiwifruit rows, both peeled, both
-lab-analysed, and the skin is where a good share of the fibre is.
+two rules leave real gaps, and a fresh loaf from a bakery or a pastry from a café leaves
+another: neither is required to publish a panel.
 
-So there are two derived foods, kept in their own small block the AUSNUT rebuild does not
-touch:
+So there are **four derived foods**, kept in their own block (`DERIVED`, keys `D000001`
+onward) that the AUSNUT rebuild does not touch.
+
+**Two kiwifruit, unpeeled.** FSANZ has exactly two kiwifruit rows, both peeled, both
+lab-analysed, and the skin is where a good share of the fibre is.
 
 | | fibre | vitamin E | folate |
 |---|---|---|---|
@@ -170,24 +299,60 @@ fraction by weight, for which there is no Australian figure either, and stacking
 guess to correct the first is worse than one stated plainly. The portion is one whole
 fruit at 90 g against FSANZ's 78 g of peeled flesh.
 
-They say **derived** in the search results and again on the screen where you set the
-quantity, because a number that was worked out rather than measured should say so at the
-moment it is logged, not only in the list it was picked from. The build script checks
-their column count against the regenerated data and complains if a new nutrient has left
-them stale.
+**Bread, light rye sourdough, bakery.** A bakery publishes no panel for fresh unpackaged
+bread, so these are the FSANZ figures for analysed light rye. A light rye sourdough is
+the same flour, water and salt, and long fermentation changes how the starch is digested,
+not the kilojoules, protein or carbohydrate on the plate. Portioned by the slice — 45 g,
+with thin at 35 g and thick at 60 g.
 
-### Supermarket products
+**Croissant, almond, with caramel praline, bakery.** The analysed FSANZ almond croissant
+at 140 g plus 25 g of praline, taken as the standard half toasted almond, half
+caramelised sugar: 2,816 kJ for the 165 g it comes to, 17.7 g protein, 38.8 g fat,
+61.7 g carbohydrate. Small and large portions at 120 g and 200 g. The pastry is the
+uncertainty and not the praline — bakery croissants run 100 to 170 g — and the note on
+the food says so, and says to weigh yours if you want it exact.
+
+They say **derived** in the search results and again on the screen where you set the
+quantity, each with its own sentence saying what it was built from, because a number that
+was worked out rather than measured should say so at the moment it is logged, not only in
+the list it was picked from. The build script checks their column count against the
+regenerated data and complains if a new nutrient has left them stale.
+
+## Eating out
+
+FSANZ's mixed dishes are survey averages. They are the right number for "a lasagne" and
+no use for a plate of har gow, which the survey never met. So twenty-two restaurant
+dishes ship as ordinary foods, in their own category, each **composed from AUSNUT
+ingredients** by `tools/build_dishes.py`.
+
+The method is one sentence: *nutrients do not evaporate; water does.* A dish is the sum
+of what went into the pan divided by what came out of it, so every dish in that script
+carries a raw ingredient list and one served weight, and nothing else is guessed. The
+output is the same pipe-delimited line the main table uses, micronutrients included.
+
+The yum cha trolley — har gow, siu mai, gow gee (potsticker, gyoza), deep-fried wonton,
+steamed vegetable dumpling, char siu bao, xiao long bao, cheung fun, lo mai gai, lo bak
+go, wu gok, egg tart, custard bun, sesame ball, spare ribs in black bean, beef ball,
+mango pancake, braised chicken feet, salt and pepper squid — and three restaurant plates:
+shengjian bao, liangmian, and sliced cumin lamb with bean sprouts.
+
+Each is portioned by the piece or the plate, carries a note saying how it was composed,
+and is marked the same way a derived food is. They are foods, not recipes: they come up
+in search when you are logging, and they do not appear in the Recipes tab.
+
+## Supermarket products
 
 AUSNUT covers named products where the survey met them, but not the whole branded
 shelf at Coles or Woolworths. Two ways to add the rest:
 
-- **One item** — copy its Nutrition Information Panel into **New food**. The panel on
-  the box is more authoritative than any database.
+- **One item** — photograph its Nutrition Information Panel, scan its barcode, or type
+  the panel into **New food**. The panel on the box is more authoritative than any
+  database.
 - **A whole list** — [Open Food Facts](https://au.openfoodfacts.org/) is the open,
   barcode-level product database, ODbL licensed. Filter its advanced search by brand
   or country, download the result as CSV, and load it under **Supermarket products**.
 
-### Barcode scanning
+## Barcode scanning
 
 **New food** takes a barcode. Scan it with the camera and the panel is pulled from Open
 Food Facts and dropped into the form to check against the pack before saving; type it
@@ -289,7 +454,7 @@ and the spare time keeps the preview smooth.
 Scanning needs camera permission and a secure origin, so it works from GitHub Pages and
 not from a local file opened with `file://`.
 
-### The search sheet
+## The search sheet
 
 Eight results, then it scrolls. A list that runs off the bottom of the screen reads as
 endless and buries whatever sits under it; eight is enough to choose between and short
@@ -312,11 +477,16 @@ C 4.5 · F 8* and *117 · P 6.8 · C 4.5 · F 8*. It is not collapsed behind any
 list is a list, it is just not an endless one.
 
 **Two rows are pinned below it and never scroll away** — *Search Open Food Facts for
-"…"* and *Not there? Scan or add it*. They are the way out of a list that does not have
-what you want, so having to scroll to the bottom of that list to find them was exactly
-backwards. They sit outside the scroller and are on screen whatever the search did.
+"…"* and *Not there? Scan nutrition panel or barcode*. They are the way out of a list
+that does not have what you want, so having to scroll to the bottom of that list to find
+them was exactly backwards. They sit outside the scroller and are on screen whatever the
+search did. The first appears once three characters are typed.
 
-### Reading the panel
+**Deleting one of your foods is permanent, on every device.** It used to come back ten
+seconds later, because the row was still on the server and the next sync read it as
+something this phone was missing. See [Sync](#sync).
+
+## Reading the panel
 
 A barcode is decoded on the device, fifteen times a second. Words are not: no browser
 exposes text recognition, and the WASM engines that do are megabytes and poor on a curved
@@ -355,17 +525,84 @@ critically: **whatever the pack declares beyond the eight mandatory rows is kept
 product's own** — a dairy product claiming calcium gives a real calcium figure, which is
 the number neither Open Food Facts nor the form could get before.
 
-The function is JWT-gated, so this needs you signed in; it runs on your account, not a
-shared key.
+**It reads every row the panel prints, not only the ones the app has a column for.**
+Copper, manganese, vitamin K, pantothenic acid, biotin, mono- and polyunsaturated fat,
+starch, polyols, lactose — anything a pack chose to declare comes back as a labelled row
+with its unit, is shown, and is saved with the food. It is not counted against a daily
+target, because there is no reference figure in the data to count it against, and it
+says so. Dropping it would make the app quietly less honest than the pack in your hand.
 
-### Live lookup
+**Percentages are never values.** A vitamin row often carries a *% RDI* beside the
+amount; the amount is read and the percentage ignored. *Calcium 300 mg (38% RDI)* is 300.
 
-The app can also query Open Food Facts directly, and does so on your tap. It is **on by
-default** — that only puts the button under the results; a request still needs the tap,
-still carries the search text and nothing else, and switching it off under **Supermarket
-products** takes the button away. No account, no identifier, no history. A query of 8–14 digits is treated as a barcode and
-goes straight to the product endpoint. Anything you pick is written to this device, so
-the same product never needs a second request.
+**It reads the serve as well as the per-100 column, and tells mL from g.** A gel or a
+drink is written per 100 mL with its serve in millilitres, and the food is stored that
+way. The printed serve becomes the food's first portion, so a 60 mL gel logs as one tap
+of *serve (60 mL)* instead of 0.6 of a hundred.
+
+**What the panel declares is merged with what a match can supply, per nutrient.** A pack
+that declares calcium and nothing else has told the truth about calcium and said nothing
+about the other twenty-six. The panel keeps calcium; an analysed FSANZ food you point it
+at fills the rest; and the two are labelled differently wherever they show.
+
+The model is `claude-opus-5`, named in the page as `PANEL_MODEL` and sent with every
+request, so it does not depend on the function's own default. The reply is capped at
+8,000 tokens with effort set low.
+
+The function is JWT-gated, so this needs you signed in. The Anthropic key lives on the
+server and never reaches the phone — see [Keys and secrets](#keys-and-secrets).
+
+## Supplements
+
+A vitamin bottle does not carry a Nutrition Information Panel. It carries a list of
+actives — *Active ingredients*, *Supplement Facts*, *Each capsule contains* — and it is
+normal for one to print no energy, protein, fat or sodium at all. A reader whose whole
+contract is the eight rows a food panel must have comes back with the name and nothing
+else, which is what this one used to do.
+
+It now knows the second kind of label:
+
+- **Where the actives are**, and that the eight food rows will simply be missing. It is
+  told not to refuse, not to invent them, and not to report zeroes for rows that are not
+  printed.
+- **A compound is not the nutrient.** Niacinamide, nicotinamide and nicotinic acid are
+  B3; ascorbic acid is vitamin C; cholecalciferol is vitamin D; pyridoxine is B6;
+  cyano- and methylcobalamin are B12; folic acid and levomefolate are folate.
+- **A mineral is printed as its salt with the elemental amount beside it** — *Magnesium
+  oxide 400 mg (equiv. magnesium 241 mg)* — and 241 is the figure that counts.
+- **Units.** Vitamin D and B12 are micrograms; an IU figure for vitamin D is divided
+  by 40.
+- **Anything with no nutrient column** — CoQ10, herbs, probiotics, amino acids — still
+  comes back as its own labelled row.
+
+**Counted, not weighed.** Nobody measures out 4.2 g of capsules. The label reports its
+form — capsule, tablet, softgel, gummy, sachet, scoop — and the food is portioned as one,
+two or three of them. The app stores per 100 g and a capsule's mass is almost never
+printed, so one unit stands at a **nominal gram** (`NOMINAL_UNIT_G`), declared rather
+than guessed at. It is not the real mass; it is the mass at which the per-unit figures
+come back out exactly as they went in.
+
+**And the form shows it per capsule.** A 500 mg capsule at a nominal gram is 50,000 mg
+per 100 g — arithmetically right, and exactly what a fault looks like. So a supplement
+opens the New food sheet on its per-serve basis with the serve being one capsule: the
+basis button reads *Per capsule*, the fields and chips show the numbers printed on the
+label, and the serve-size field reads *One capsule counts as (g)* so the stand-in mass
+is stated and not hidden.
+
+Once logged, a supplement counts toward the day like anything else — which means a
+500 mg niacinamide capsule is flagged against niacin's 35 mg upper level. That is the
+app working. The limit was written for nicotinic acid, and the nutrient pane says so.
+
+## Live lookup
+
+The app can also query Open Food Facts directly, and does so on your tap. **There is no
+switch.** A database of four thousand analysed foods with no branded shelf is not a
+feature — the point of typing a brand name is to find the brand — so the button is always
+offered under the results once you have typed three characters. A request still needs the
+tap, and still carries the search text and nothing else: no account, no identifier, no
+history. A query of 8–14 digits is treated as a barcode and goes straight to the product
+endpoint. Anything you pick is saved to your foods, so the same product never needs a
+second request.
 
 Built to their published API rules:
 
@@ -381,23 +618,47 @@ Built to their published API rules:
   several shapes costs extra requests once rather than on every search.
 - **Rate limits are 10 searches and 15 product reads per minute per IP**, enforced with
   IP bans. Lookups are one deliberate tap — never as you type, which their docs single
-  out as the fastest way to get blocked, and which is why the default being on changes
-  nothing about when a request happens — and a client-side cap of 8 searches a minute
-  sits under their limit. HTTP 429 and 503 get their own messages rather than a generic
-  failure.
+  out as the fastest way to get blocked — and a client-side cap of 8 searches and 12
+  product reads a minute sits under their limit. HTTP 429 and 503 get their own messages
+  rather than a generic failure.
 - Product data is used under the **Open Database License**, credited in the app.
 
-One rule cannot be honoured from a static page: they ask for a custom `User-Agent`
-identifying the app, and browsers forbid scripts from setting that header. Routing
-lookups through a small server-side proxy would fix it, and would centralise rate
-limiting at the same time.
+### The proxy
 
-This is the one place the app touches the network, and it needs the page to reach
-another origin. The file on your phone can; the claude.ai artifact preview cannot,
-because artifacts run under a CSP permitting no external hosts. There the lookup fails
-with a message saying so, and everything else works unchanged.
+Three things a browser cannot do, and all three are why a direct request can come back
+as *Load failed* instead of as an HTTP status:
 
-### Bulk import
+1. Open Food Facts asks every caller to identify itself with a `User-Agent`. That is a
+   forbidden header in `fetch` — the browser drops it — so a page can only ever knock
+   anonymously, and their edge is entitled to turn that away.
+2. A block or a rate-limit served without an `Access-Control-Allow-Origin` header is
+   invisible to the page: the browser refuses to hand over the response, and `fetch`
+   rejects with a network error carrying no status. From the inside, being banned and
+   being offline look identical.
+3. `POST /search` with a JSON body needs a CORS preflight, which is a second request
+   that can be refused on its own.
+
+So the last route on each list is a small server-side function, `off-lookup`. It has no
+origin, no preflight, and a name on the request: `TrueCount/1.0` with the site's
+address. It tries Search-a-licious then the legacy CGI for a search, v2 then v3 for a
+barcode, and returns their own shapes untouched. A network-level failure on a direct
+route skips straight to it instead of trying two more routes that will fail the same
+way. Nothing about the caller is forwarded: one search term goes out, product data comes
+back. It runs without a sign-in, because food lookup has to work before you have an
+account.
+
+The order is **direct first, proxy last** on purpose. Their rate limit is per IP, and
+every user going through one function would share one address.
+
+When every route fails, the message says which were tried and which build is running,
+and offers **Test the connection**: it tries each route in turn and reports which
+answered, which is the fastest way to tell a ban from an outage from a broken build.
+
+The lookup needs the page to reach another origin. The live site can; the claude.ai
+artifact preview cannot, because artifacts run under a CSP permitting no external hosts.
+There the lookup fails with a message saying so, and everything else works unchanged.
+
+## Bulk import
 
 The importer is built for that export specifically. It sniffs tab vs comma separators,
 prefers `_100g` columns over `_serving` decoys, converts sodium from grams to
@@ -413,6 +674,37 @@ The [FoodSwitch database](https://www.georgeinstitute.org/our-research/areas/foo
 from The George Institute is the better Australian packaged-food source — built from
 in-store audits at Coles, Woolworths, ALDI and IGA — but it is available by research
 request rather than open download.
+
+## Water
+
+The target is the **NHMRC Adequate Intake for fluids** — 2.6 L a day for men and 2.1 L
+for women from nineteen, with the lower figures for younger ages — which is the same
+authority every vitamin and mineral bar in the app reads against. Two numbers get quoted
+for water and they are not interchangeable: *total water*, 3.4 L and 2.8 L, includes what
+arrives inside food, and the fluid figure is the drinking half of it.
+
+**Not 35 mL per kilogram.** That is a clinical rule of thumb and not a reference value.
+It happens to agree at average size — 35 × 76 kg is 2.7 L — while wandering off at both
+ends: 120 kg asks for 4.2 L, which nobody has shown a body needs, and 50 kg asks for
+1.75 L, which is under the AI. Weight is in the app and deliberately not used here.
+
+**Training is added on top, from the session you actually logged.** About four fifths of
+what a session costs leaves the body as heat, and evaporating a litre of sweat carries
+roughly 2,400 kJ of it away, so the loss lands near **a litre per 3,000 kJ of work**.
+That sits inside the 0.5–2.0 L an hour measured in athletes (ACSM), and it moves with the
+session instead of adding a flat half-litre for having trained at all. It is rounded to
+50 mL. Ordinary walking is not in it: the AI already assumes you live a life.
+
+**Drinks you logged as food count.** A drink is mostly water and its panel says how much:
+whatever is not protein, fat, carbohydrate or fibre in it, is. Milk comes out at 88%,
+juice at 89%, coffee at 99% — all within a point of the analysed figures. Olive oil is
+flagged a liquid in the database and is not a drink; it comes out at 8% and stops being a
+problem without needing a rule about oils. **Alcohol is left out entirely** — it is a net
+loss and not a gain. Only foods held by volume count, so a bowl of soup noodles logged in
+grams credits nothing.
+
+Logging is two buttons — a 250 mL glass and a 600 mL bottle — or any amount typed. Each
+entry keeps its time, and can be removed.
 
 ## Running
 
@@ -516,7 +808,8 @@ dragging is never the only way to do it.
 ## Vitamins and minerals
 
 Twenty-two nutrients tracked against the **Nutrient Reference Values for Australia and
-New Zealand** (NHMRC), read from your sex and age: calcium, iron, magnesium, phosphorus,
+New Zealand** (NHMRC), read from your sex and age — which is why setup will not continue
+without both: calcium, iron, magnesium, phosphorus,
 potassium, zinc, selenium, iodine, sodium, vitamins A, C, D, E, thiamin, riboflavin,
 niacin, folate, B6 and B12, plus long-chain omega-3, linoleic and alpha-linolenic acid.
 Cholesterol and caffeine are tracked without targets, since Australia sets none.
@@ -549,8 +842,9 @@ shortfall is knowing what to eat more of.
 Two honesty notes:
 
 - FSANZ populates every nutrient for every food, so a low total is a real shortfall
-  rather than a gap in the data. It still only counts what you logged, and knows
-  nothing about supplements.
+  rather than a gap in the data. It still only counts what you logged — a supplement
+  you take and never enter is invisible to it. One you scan and log is counted like any
+  food; see [Supplements](#supplements).
 - **A food with no micronutrient profile is recorded as unknown, not as zero.** That
   distinction was missing and it mattered: a food typed off a pack has no vitamins or
   minerals attached, and the entry it produced carried an empty object rather than none —
@@ -604,12 +898,12 @@ markup, so the same one can be shown in more than one card, and so the total of 
 be read — and cut — in one sitting. The button is a real `<button>` with `aria-expanded`
 and `aria-controls`: drawn at 17px, tapped at 35.
 
-**Twelve of them, one per card:** how a session is priced, why training steps come back
-out, the three resting-rate equations, why daily activity excludes training, how the day
-is split into protein, fat and carbohydrate, what the coach does, measured versus
+**Thirteen of them, one per card:** how a session is priced, why training steps come
+back out, the three resting-rate equations, why daily activity excludes training, how
+the day is split into protein, fat and carbohydrate, what the coach does, measured versus
 estimated expenditure, why everything runs on the trend and not the scale, how the
-vitamin targets are read, where the food data comes from, what Open Food Facts is, and
-where your data lives.
+vitamin targets are read, where the water target comes from, where the food data comes
+from, what Open Food Facts is, and where your data lives.
 
 Measured across the screens they cover, words on screen went from **992 to 363** — the
 food sheet alone from 293 to 59, and the vitamin sheet's two closing paragraphs to none.
@@ -630,9 +924,27 @@ the rate your goal implies and moves the target by the difference, priced at 32,
 per kilogram of body mass. Changes are capped at 8%, floored at resting rate, and each
 one is kept with the rate and coverage that produced it.
 
-It refuses to adjust on a week you did not log. Below 70% coverage it says so and
-changes nothing — fitting a target to a half-recorded week is fitting the gaps. The
-coached number is a **rest-day base**; the day's own training is still added on top.
+It refuses to adjust on a week you did not log. Below 70% coverage — five of seven days
+— it says so and changes nothing, because fitting a target to a half-recorded week is
+fitting the gaps. Logged days are **only a gate**: the adjustment itself is computed from
+weigh-ins alone, so a skipped day never enters the arithmetic as a day of eating nothing.
+It also needs a trend to read, which is two or more weigh-ins spread over at least five
+days. *Not this week* skips a check-in without moving anything.
+
+The coached number is a **rest-day base**; the day's own training is still added on top.
+That distinction once went wrong in a way worth recording. The first check-in has no
+previous target to start from, and it used to take the whole of that day's target —
+training included — and store it as the resting base. Every day after, the day's training
+was added to a base that already contained a session. Check in on the day of a 1,100 Cal
+run and the target came out 1,100 Cal high; protein and fat are fixed per kilogram, so
+all of it landed in carbohydrate and the day asked for 900 g. The first check-in now
+seeds from `restBase()` — expenditure times the goal multiplier, with no session and no
+periodisation in it — and `repairCoachSeed()` runs once per stored coach to recover the
+base an affected account should have had, moving every later step with it.
+
+Goals, and the rate each implies: **cut** is 20% below expenditure and −0.75% of body
+weight a week; **lean** is 10% below and −0.35%; **maintain** matches; **gain** is 10%
+above and +0.25%. The coach keeps its last 26 adjustments.
 
 ### Trend weight
 
@@ -650,6 +962,74 @@ add the other half: rest days give some back so session days get more, with the 
 normalised to a mean of one so the week lands where it started. On a runner's week,
 Moderate moves a rest day from 304 to 181 g of carbs and a long-run day from 679 to
 887 g.
+
+## The coach report
+
+One window of the diary, laid out for someone reading it away from the app: three days or
+seven. The button is on **Progress**, and anyone can generate their own.
+
+Seven numbered sections, in the order a coach reads them:
+
+1. **Data quality** — first, because every figure after it depends on how much of the
+   window was actually logged.
+2. **Body markers** — each marker's current value, the change against the previous
+   reading with its date, and the change across the window. Measured maintenance when
+   there is enough data for it, and the rate of change twice over: what the weigh-ins
+   show, beside what the logged intake predicts. The gap between those two is the most
+   useful number on the page.
+3. **Energy** — by day.
+4. **The meal grid** — breakfast, lunch, dinner and snacks for each day with a day
+   total. An empty meal prints a dash: a skipped meal is not a zero-calorie meal.
+5. **Macros.**
+6. **Micronutrients** — against the NRVs for the athlete's sex and age, in four
+   buckets: *short* (under 70%, worst first, each with the food that contributed most),
+   *borderline* (70–99%), *hit*, and *over the upper limit*. Caffeine is listed with no
+   target and a 400 mg caution line.
+7. **Training and hydration.**
+
+Meal *timing* is not in it and cannot be: entries carry a meal, not a clock time. The
+full content specification, written ahead of the design, is `docs/COACH_REPORT_SPEC.md`.
+
+**It is always in Calories**, whichever unit the athlete uses in the app. A report is
+read by someone else, and two athletes on different units should not hand a coach two
+different-looking documents.
+
+**You pick the last day, and it defaults to yesterday.** Generate a three-day report at
+half past midnight and "the last three days" would be two full days and thirty minutes of
+a third. The window ends on a day you choose, the line under the picker spells out
+exactly which dates each length covers, and it cannot end in the future.
+
+**Two outputs, and they are different objects.** *Share file* is one continuous page,
+186 mm wide and as tall as the content, for sending over WhatsApp or email and reading on
+a screen. *Print A4* is the same document cut into true A4 pages, sliced at blank bands
+so a row is never split across a page. Both are PDFs.
+
+**Neither goes anywhere near the print dialog**, and the reason is a WebKit limitation
+that cost a morning to find: the only way CSS can make a page as tall as its content is
+the `@page { size }` descriptor, and **WebKit has never implemented it**. It works in
+Chrome and it passes any test run in Chrome. On an iPhone the single long page is cut
+into A4 sheets anyway. So the PDF is built in the browser, by hand:
+
+1. The report is rendered into an SVG `foreignObject` with its fonts inlined as data
+   URIs, drawn to a canvas, and encoded as JPEG.
+2. `repPdf()` writes the PDF itself — objects, cross-reference table, trailer — with
+   each page a JPEG image XObject under `DCTDecode`. No library.
+3. It is handed to the share sheet through `navigator.share`, and downloaded where that
+   is not available.
+
+Two bugs from building it are the kind that come back. The snapshot once rendered as a
+heap of unstyled text, because the stylesheet reader looked only at the first sheet on
+the page — which is Google Fonts, cross-origin, and throws when its rules are read. It
+now walks every sheet with a `try` around each. And the shared file once ran off its
+right edge, because the app's `box-sizing: border-box` reset does not follow content
+into a `foreignObject`; it is re-asserted on the report's own subtree.
+
+The control bar is a flex row beneath the scroller and not a fixed child of it:
+`position: fixed` inside an element with momentum scrolling is unreliable on iOS, and
+the buttons were unreachable.
+
+Coaches generating reports for the athletes they are linked to is designed and not
+built; see [Unfinished](#unfinished).
 
 ## Recipes
 
@@ -703,7 +1083,7 @@ a lazy second request to come from when you are cooking with no signal.
 
 ### What ships is not yours to lose
 
-The seven recipes are part of the app. They are checked on every load and on every sync
+The eight recipes are part of the app. They are checked on every load and on every sync
 pull, and anything missing goes back — matched on a key each carries rather than on its
 name, so renaming one or rewriting its ingredients keeps your version. There is no delete
 on them, because one stray tap should not take something out of the app. Edit them all
@@ -725,44 +1105,87 @@ carries them are all in place, so a range drops in as data.
 
 ### The starter set
 
-Seven recipes ship with the app, written rather than scraped — the FSANZ mixed dishes
+Eight recipes ship with the app, written rather than scraped — the FSANZ mixed dishes
 are survey averages, not something anyone cooks. Pad grapao, caramelised onion pasta
 with paprika chicken, dan dan mian, a protein yoghurt bowl, a chicken breast wrap, a
-chicken garden salad, and eggs and salmon on rye. Each carries a cuisine, a base, a
-time, the meals it suits, its ingredients, and its method.
+chicken garden salad, eggs and salmon on rye, and a slow-cooked lamb leg ragu. Each
+carries a cuisine, a base, a time, the meals it suits, its ingredients, and its method.
 
 **Every one is written for two.** Cooking for one means weighing out half of everything
 and the second serve is where lunch tomorrow comes from; the app already halves the
 nutrition per serving either way.
 
-They are seeded once, on first load, and are ordinary recipes afterwards — editable,
-deletable, and not re-added if you throw them away.
-
 Their nutrition is not taken on trust from whoever wrote them. Every ingredient is
 resolved to an AUSNUT food key and the totals are computed from the database, then
-checked against the per-serve figures the recipe claims. All seven land within 15% on
-energy and five within 8%, which is about as close as a hand-written recipe and a
-national food composition table ever agree.
+checked against the per-serve figures the recipe claims. All eight land within 15% on
+energy and six within 8%, which is about as close as a hand-written recipe and a
+national food composition table ever agree. As built: pad grapao 578 kcal against a
+claimed 565, the onion pasta 844 against 930, dan dan mian 845 against 800, the yoghurt
+bowl 379 against 380, the wrap 463 against 520, the salad 477 against 500, eggs and
+salmon 483 against 460, the ragu 1,221 against 1,210.
 
-### Variations
+Two things about the ragu, because they are true of any long-cooked dish. A serve weighs
+1,450 g on paper, because the app sums raw ingredient weights and has no idea a litre of
+stock reduces; nutrition per serve is unaffected. And it carries 3,941 mg of sodium a
+serve, which is not a data error — the stock is 1,845 mg of that and the teaspoon of salt
+1,145 mg.
 
-Each recipe carries up to five one-tap variations: **less carbs**, **more carbs**,
-**more protein**, **more fibre**, and one micronutrient the dish is well placed to
-deliver — iron, calcium or omega-3. A variation is a set of amount changes and
+### Portions and variations
+
+Open a recipe and two dropdowns sit above the numbers. Each expands to its options and
+collapses on choosing one, so the view reads as a recipe and not as a control panel.
+It was a single row of pills before.
+
+**Portions** scales the whole recipe to 1, 2, 3, 4, 5, 6, 8, 10 or 12 people. It opens on
+the number the recipe was written for, because that is the only count at which *"2 large
+eggs"* in the ingredient list matches the grams beside it and the method's *"80 mL of
+pasta water"* is true. Scale away from it and a line says so: the weights are right for
+the new number, the descriptions and the method are still written for the old one.
+
+**Macro adjustments** are the variations. Each recipe carries up to five: **less carbs**,
+**more carbs**, **more protein**, **more fibre**, and one micronutrient the dish is well
+placed to deliver — iron, calcium or omega-3. A variation is a set of amount changes and
 additions, not a second recipe: more protein on the pad grapao takes the chicken from
-360 g to 440 g, lifts the sauce by half so it does not taste thin, and adds a fried egg.
+300 g to 440 g, lifts the sauce by half so it does not taste thin, and adds a fried egg.
 
-Tap a card and the recipe opens the way you would use it: the tags, the variation chips,
-per-serve energy and macros that move as you switch between them, the micronutrients it
-is strong in, the ingredient list at the amounts that variation implies, and the method.
-Log a serve from there and the entry records which variation you cooked — `Pad grapao ·
-more protein` — carrying that variation's thirteen ingredients, while the recipe itself
-keeps its own twelve untouched.
+**They stack**, because more carbs *and* more protein is a normal thing to want on the
+same plate. Two rules make that safe. *Less carbs* and *more carbs* are the same argument
+with two answers, so they take turns — the noun is the group — while *more carbs* and
+*more protein* are not, so both can be on. And where two of them touch the same
+ingredient the larger amount wins and it is added once, which is what stops more protein
+and more calcium from putting two lots of ricotta through the same pasta.
+
+Under them: per-serve energy and macros that move as you choose, the micronutrients the
+dish is strong in, the ingredient list at the amounts that combination implies, and the
+method. Log a serve from there and the entry records what you cooked — `Pad grapao ·
+more protein` — carrying that combination's ingredients, while the recipe itself keeps
+its own untouched. A recipe logged to a meal also counts toward that meal's
+[search history](#search).
+
+### Editing a recipe
 
 **Edit recipe** at the bottom of that view opens the whole thing on one screen: its name,
-how many it makes, and every ingredient with its weight. Those are the same act — rewriting
-what you cook next time — so they are not spread across three places. Deleting lives there
-too, with the recipe, rather than as an icon on the shelf you were browsing.
+how many it makes, and every ingredient with its weight. Those are the same act —
+rewriting what you cook next time — so they are not spread across three places. Deleting
+lives there too, with the recipe, and is absent on the eight that ship.
+
+**Add ingredient** opens the food search in pick mode and appends what you choose at its
+first household measure, so you only adjust the number. The editor was subtractive
+before — a weight field and a remove button — so a recipe could lose an ingredient and
+never gain one.
+
+Three things had to hold for adding to be usable, and each was broken:
+
+- **An ingredient keeps its label.** The cook view puts *"Diced lamb leg"* in bold over
+  the database name. The editor used to build its working copy without it, so saving any
+  edit rewrote every ingredient in the recipe to *"Lamb, roast, leg, lean, raw"*.
+- **Backing out of the picker returns you to the recipe**, with the weights you had
+  changed intact. The search replaces the editor and does not stack on it, so closing it
+  used to discard the edit behind it. The micronutrient picker on the New food sheet had
+  the same fault and takes the same fix.
+- **A weight over 999 g shows.** The fields were formatted with a thousands separator,
+  and `1,000` is not a valid value for a number input, so the browser rendered a litre of
+  stock as an empty box.
 
 ## How the energy maths works
 
@@ -796,17 +1219,9 @@ body fat (several percentage points against DEXA) and drift with hydration. Read
 as trends over weeks, not as measurements. That is also why measured expenditure is
 worth switching to as soon as it is available.
 
-## Running it on your phone
 
-1. Put `index.html` somewhere your phone can reach it — AirDrop or email it to
-   yourself, or serve the folder over HTTPS.
-2. Open it in Safari or Chrome.
-3. Share → **Add to Home Screen**.
 
-It then launches full screen and runs with no network. Fonts come from Google Fonts
-when online and fall back cleanly when not.
-
-### Editing what you cooked
+### Where a recipe's numbers come from
 
 A recipe's nutrition is **derived from its ingredients, never stored**. The totals
 recorded at save time survive only as a fallback for an ingredient that can no longer be
@@ -820,9 +1235,9 @@ names move between releases. Recipes saved before keys existed get them backfill
 on load.
 
 A logged recipe is one row in the diary, and that row **remembers what went into it**.
-Tap the list icon on it to open the ingredients: change a weight, drop something,
-and the entry recomputes — for that day only. The recipe keeps its own amounts. Editing
-the recipe from the food library does the opposite: it changes what you cook next time
+Tap the list icon on it to open the ingredients: change a weight, drop something, add
+something, and the entry recomputes — for that day only. The recipe keeps its own
+amounts. Editing the recipe itself does the opposite: it changes what you cook next time
 and leaves every day you have already logged exactly as you ate it.
 
 Ingredients resolve against foods only, never against recipes. A recipe built from a meal
@@ -830,35 +1245,309 @@ that already contained a recipe is flattened into its parts.
 
 ## Sync
 
-Data lives on this device first and always. Sign in from the Me tab and it is
-also kept on Supabase, so a new phone or a laptop picks up where you left off.
+Data lives on this device first and always. Sign in — from the first screen, from **Me**,
+or from the cylinder in the header — and it is also kept on Supabase, so a new phone or
+a laptop picks up where you left off.
 
-Sign-in is a six-digit code emailed to you — no password to invent, lose or reuse.
+**What is synced.** Five kinds of row, each merged on its own timestamp:
 
-Sync is a **two-way merge, per row, newest wins**. A day edited on the phone and a
+| | one row is | keyed by |
+|---|---|---|
+| Days | a day's meals, water, training and steps | the date |
+| Weigh-ins | one reading | the date |
+| Your foods | one food you added, scanned or kept from a lookup | its name |
+| Recipes | one recipe | an id it carries |
+| Profile | your body, settings, saved and recent foods, the coach, and the record of what you have deleted | one per account |
+
+**What is not.** Bulk CSV imports stay on the device — they are a convenience cache and
+thousands of rows do not belong on a server. So do interface choices (which sub-tab you
+left open) and the per-meal search history, which rebuilds itself from use.
+
+**The merge is two-way, per row, newest wins.** A day edited on the phone and a
 different day edited on the laptop both survive; the same day edited on both keeps the
-later one. Days, weigh-ins and your own foods are each their own row, so a conflict is
-scoped to the thing that actually conflicts rather than the whole history. Bulk CSV
-imports stay local — they are a convenience cache, not your data, and thousands of rows
-do not belong on a server.
+later one. A conflict is scoped to the thing that actually conflicts and not to the whole
+history. Every save schedules a sync four seconds later, and one runs at launch.
+
+**It never deletes by omission.** A device with nothing on it has nothing to push, so an
+empty phone cannot wipe a full server. That property is what makes a reinstall
+recoverable.
+
+### Recipes are rows, and why
+
+They used to ride inside the profile as one blob, which made the whole list one row with
+one timestamp. A device whose profile was stamped newer pushed its entire recipe list
+over the server's — and a reinstall that went through setup before signing in did exactly
+that, taking every recipe with it.
+
+Each recipe is now its own row, keyed by a stable id (`rid`) it carries so that renaming
+one moves the row instead of orphaning it and writing a second. Recipes that ship with
+the app are `b:<name>`; your own are `r:<random>`. An account written before the table
+existed is migrated on its first sync: the recipes still in its profile are adopted,
+given ids, and written as rows, and from then on the rows own them.
+
+### Deleting
+
+A row on a server cannot be un-sent by removing it locally. Without a note that it went,
+the next pull reads it as something this device is missing and puts it back — which is a
+delete button that undoes itself ten seconds later, and is exactly how weigh-ins, your
+foods and recipes all used to behave.
+
+So every deletion leaves a **dated note** (`recipeGone`, `weightGone`, `foodGone`). The
+notes travel in the profile, so a second device honours them instead of pushing its copy
+back. Four rules:
+
+- **Notes merge first and unconditionally**, before any row is judged. They are additive
+  facts and not a rival version of the profile, so they do not wait on the profile's own
+  timestamp. Left behind that gate, a device with any local edit never heard about a
+  deletion.
+- **A row is never pulled, and never pushed, if a note outranks it.**
+- **A row stamped later than its own note is a deliberate re-entry**, not a ghost, so
+  re-adding something you deleted works.
+- Weigh-ins and foods are removed from the server outright. Recipes are kept as a row
+  flagged `deleted`, because a recipe that ships with the app has to be distinguishable
+  from one that was never there.
+
+Each list of notes is capped at 200, oldest first out.
+
+### Security
 
 Every table is protected by row-level security keyed to the signed-in user. The
-publishable key in the source is meant to be public; RLS is what makes that safe. The
-`anon` role can neither read nor write any of it — verified, not assumed.
+publishable key in the source is meant to be public; RLS is what makes that safe. A
+caller who is not signed in can neither read nor write any of it.
 
-Sync needs the page to reach Supabase, so like the Open Food Facts lookup it works from
-GitHub Pages or the saved file, and not in the claude.ai artifact preview.
+Sync needs the page to reach Supabase, so it works from the live site and not in the
+claude.ai artifact preview.
 
 ## Your data
 
-Everything is kept in that browser's local storage on that device. Nothing is sent
-anywhere and there is no account. Clearing site data erases it, so use **Copy backup**
-under the database icon and keep the JSON somewhere safe.
+**Where it is.** In this browser's local storage on this device — and, only if you signed
+in, also in your rows on the Supabase project. Without an account nothing leaves the
+device except what you send deliberately: a product search, on a tap.
 
-## Editing it
+**What leaves, and when:**
 
-One file, no dependencies. The food table is a pipe-delimited block near the top of
-the `<script>`:
+| | sent | to | when |
+|---|---|---|---|
+| Sync | your diary, weigh-ins, foods, recipes and profile | Supabase | signed in — four seconds after any change, and at launch |
+| Label reader | one photograph | Supabase, then Anthropic | each time you tap to read a panel; needs a sign-in |
+| Product lookup | the search text or barcode, nothing else | Open Food Facts, or the proxy | each time you tap the lookup |
+| Fonts | an ordinary font request | Google Fonts | at load, when online |
+
+Nothing else. No analytics, no telemetry, no identifiers on a lookup.
+
+**Local storage can be wiped by things that are not you.** Clearing site data erases it.
+So does **removing the app from the home screen on iOS**, which is how a reinstall to
+pick up a new version once emptied a phone. If you are signed in, signing back in brings
+everything back. If you are not, nothing does.
+
+**Backup.** The cylinder in the header → **Copy backup** puts the whole state on the
+clipboard as JSON; **Restore from text** or a file takes it back. Keep one somewhere if
+you use the app without an account. **Erase everything** is there too, behind a
+confirmation, and clears this device only.
+
+---
+
+# Operating it
+
+Everything above describes the app. Everything below is for whoever is responsible for
+it.
+
+## Architecture
+
+```
+  the phone                                   Supabase  lsrxqviwgqjpuzzcqcpu
+ ┌───────────────────────────┐               ┌───────────────────────────────────┐
+ │ index.html                │  REST + RLS   │ Postgres                          │
+ │  all code, all food data  │◄─────────────►│   et_profile  et_days  et_weights │
+ │                           │               │   et_foods    et_recipes          │
+ │ localStorage              │   auth/v1     │ Auth   Google OAuth · email code  │
+ │  eatandtrain.v1   state   │──────────────►│                                   │
+ │  eatandtrain.auth session │               │ Edge functions                    │
+ │                           │  functions/v1 │   claude-proxy ──► Anthropic API  │
+ │                           │──────────────►│   off-lookup   ──► Open Food Facts│
+ └───────────────────────────┘               └───────────────────────────────────┘
+        │ tried first, straight from the browser
+        └──────────────────────────────────────────►  Open Food Facts
+```
+
+There is no application server and no build. The page is the app; Supabase is a database
+with policies on it, an identity provider, and two small functions that exist only to do
+what a browser is not allowed to.
+
+**Nothing requires the right-hand side.** With it unreachable the app is a complete
+offline tracker; sync reports *Offline* and waits, the label reader says it needs a
+sign-in, and the product lookup fails with a message.
+
+## Repository layout
+
+| | |
+|---|---|
+| `index.html` | The whole app: markup, styles, script, and the food tables as text blocks inside the script. |
+| `manifest.webmanifest`, `icon-180.png`, `icon-192.png`, `icon-512.png` | What makes it installable. The PNGs must be real files — see [On a phone](#on-a-phone). |
+| `.nojekyll` | Tells GitHub Pages to serve the files as they are. |
+| `docs/COACH_REPORT_SPEC.md` | The content specification the coach report was built from. |
+| `tools/build_ausnut.py` | Regenerates the main food table and portions from the FSANZ workbooks. |
+| `tools/build_dishes.py` | Composes the Eating out dishes from AUSNUT ingredients. |
+| `tools/recipes.json` | Source of the recipes that ship. Hand-edited. |
+| `tools/foodmap.json` | Pins each ingredient phrase in `recipes.json` to a public food key. |
+| `tools/build_recipes.mjs` → `tools/recipes.built.json` | Resolves keys and checks each recipe against the macros it claims. |
+| `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
+| `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
+
+`*.png` is git-ignored apart from `icon-*.png`, so test screenshots never get committed.
+`node_modules/` is ignored too; the tools expect Playwright to be installed alongside.
+
+## Deploying
+
+Push to `main`. GitHub Pages publishes it and the new file is live a minute or two
+later. That is the whole process.
+
+The repository is public, `main` is its default branch and Pages is enabled on it —
+those three are confirmed. *Which* branch and folder Pages builds from is a repository
+setting that could not be read while writing this; that it is the root of `main` is
+inferred from `index.html` and `.nojekyll` sitting there and from pushes to `main` going
+live. Confirm it under **Settings → Pages** before relying on it.
+
+Before pushing, **bump `APP_VERSION`** near the bottom of `index.html`. The format is
+`YYYY.MM.DD-N` with `N` counting up across the life of the project. It is shown at the
+foot of the **Account & data** sheet, beside the address the page was served from, and
+again in lookup error messages. It is the only way anyone — including you — can tell
+which build a phone is actually running.
+
+**There is no cache-busting and no service worker.** See the first entry under
+[Traps](#traps).
+
+To run it locally, open `index.html`. Everything works from `file://` except three
+things that need a real origin: the camera, Google sign-in, and email sign-in links.
+
+## Supabase
+
+Project `lsrxqviwgqjpuzzcqcpu`, at `https://lsrxqviwgqjpuzzcqcpu.supabase.co`.
+
+> **This project is shared with a second, unrelated app** — a coaching and Strava
+> product. TrueCount owns the five `et_` tables and the `off-lookup` function, and
+> shares `claude-proxy`. It has nothing to do with `activities`, `calendar_markers`,
+> `coach_athletes`, `coach_plans`, `monthly_summaries`, `profiles`, `push_subscriptions`,
+> `session_logs`, `strava_tokens` or `workout_templates`, nor with the functions
+> `strava-auth`, `strava-activities`, `strava-sync-athlete`, `strava-cron-sync` and
+> `push-send`. **Do not alter or drop any of those on TrueCount's account**, and do not
+> assume a table without the `et_` prefix is safe to touch.
+
+### Tables
+
+| | columns | primary key |
+|---|---|---|
+| `et_profile` | `user_id uuid`, `data jsonb`, `updated_at timestamptz` | `user_id` |
+| `et_days` | `user_id`, `d date`, `data jsonb`, `updated_at` | `user_id, d` |
+| `et_weights` | `user_id`, `d date`, `kg`, `bf`, `smm`, `smm_unit text`, `bone`, `water` (all `numeric`), `updated_at`, `src text` | `user_id, d` |
+| `et_foods` | `user_id`, `name text`, `data jsonb`, `updated_at` | `user_id, name` |
+| `et_recipes` | `user_id`, `rid text`, `data jsonb`, `deleted boolean`, `updated_at` | `user_id, rid` |
+
+`updated_at` is written by the client from the row's own change stamp, and is what the
+merge compares. `et_profile.data` holds `p` (the profile), `fav`, `recent`, `runLast`,
+`coach`, and the three deletion maps. `et_weights.src` is unused — see
+[Unfinished](#unfinished).
+
+All five have row-level security on. `et_profile`, `et_days`, `et_weights` and
+`et_foods` each carry one policy for the `authenticated` role, `user_id = (select
+auth.uid())` for both reading and writing. `et_recipes` carries four — select, insert,
+update, delete — each on `user_id = auth.uid()`. The effect is the same; the form
+differs because it was written later.
+
+Migrations that belong to TrueCount: `eat_train_initial` (18 August 2026),
+`et_weights_add_src` (23 August), `et_recipes` (7 September). Every other migration in
+the project belongs to the other app.
+
+As this was written there were two accounts, one of them in use: 13 days, 6 weigh-ins,
+58 foods and 10 recipes.
+
+### Edge functions
+
+| | sign-in required | what it does | used by |
+|---|---|---|---|
+| `claude-proxy` | **yes** | Forwards a prompt and a message to the Anthropic Messages API with the server's key, and streams the answer back. | TrueCount's label reader, **and the other app** |
+| `off-lookup` | no | Asks Open Food Facts from a server, with a `User-Agent`. | TrueCount only |
+
+`claude-proxy` takes `systemPrompt`, `userMsg`, and optionally `model`, `max_tokens`,
+`stream` and `output_config`. Its default model is `claude-3-5-haiku-20241022`, **left
+where it was on purpose**: the other app calls the same function without naming a model,
+and changing the default underneath it would change its answers and its bill without
+anybody asking for that. TrueCount always names its own, so the default does not govern
+it. If you change one caller's model, change it in the caller.
+
+To redeploy either, use the Supabase dashboard or CLI with the source in `tools/edge/`.
+`off-lookup` must keep JWT verification **off**; `claude-proxy` must keep it **on** — it
+is the only thing standing between the internet and a paid API key.
+
+### Auth
+
+Two providers are in use: **Google** OAuth and **email one-time code**. New accounts are
+created on first sign-in. The session is kept in local storage under `eatandtrain.auth`
+and refreshed with its refresh token.
+
+Both flows redirect back to the page's own address, and Supabase honours that only if
+the address is on the project's **Redirect URLs** allow-list; otherwise it falls back to
+the project's Site URL — which, going by a comment in the sign-in code recording a link
+that once opened the wrong app, is the *other* app's. If sign-in ever lands someone on
+the wrong site, that list is where to look. Moving TrueCount to a new domain means adding
+the new address there first.
+
+## Keys and secrets
+
+| | where it lives | secret? |
+|---|---|---|
+| Supabase publishable key, `sb_publishable_…` | In `index.html` as `SB_KEY`, shipped to every browser | **No.** It identifies the project. Row-level security is what protects the data. |
+| Supabase legacy `anon` key | Exists on the project; the app does not use it | No |
+| `ANTHROPIC_API_KEY` | Supabase edge-function secret, read by `claude-proxy` | **Yes.** Never in the repository, never in the page. |
+| Strava and push credentials | Supabase secrets | Yes — and they belong to the other app |
+
+There is nothing secret in this repository and there must never be: it is a public site
+and the whole app is one readable file.
+
+Rotating the publishable key means editing `SB_KEY` and deploying, after which every
+installed copy keeps failing to sync until it picks up the new file. Rotating the
+Anthropic key is a change to one secret in Supabase and needs no deploy.
+
+## State on the device
+
+Two local-storage keys. **They are still called `eatandtrain.*`**, from before the app
+was renamed, and that is deliberate: renaming them would orphan every existing install's
+data. Do not tidy them up.
+
+`eatandtrain.auth` is the Supabase session. `eatandtrain.v1` is everything else, one
+JSON object:
+
+| | |
+|---|---|
+| `profile` | `sex`, `age`, `ht`, `wt`, `bf`, `smm`, `smmUnit`, `bone`, `water`, `cadence`, `neat`, `goal`, `formula`, `periodise`, `useMeasured`, `ppk` and `fpk` (protein and fat per kg), `unit`, `onboarded` |
+| `days` | keyed by ISO date → `meals` (`breakfast`, `lunch`, `dinner`, `snack`, each a list of entries), `water`, `workouts`, `steps` |
+| `weights` | list of `{d, kg, bf, smm, smmUnit, bone, water}` |
+| `custom` | your foods |
+| `recipes` | your recipes and the eight that ship |
+| `coach` | `{on, target, last, history}` |
+| `fav`, `recent`, `mealUse` | saved foods, the flat recent list, and per-meal use counts |
+| `recipeGone`, `weightGone`, `foodGone` | deletion notes: id → time |
+| `imported` | bulk-imported products, as raw table lines |
+| `ui` | interface choices and one-off migration flags |
+| `profileU`, `lastSync`, `offRoute` | bookkeeping |
+
+A logged entry carries its own numbers — energy, macros and all 27 micronutrients — plus
+the food key it came from, and for a recipe the ingredients. That is why editing or
+deleting a food never rewrites history, and why a nutrient added to the database later
+can be backfilled into old entries from the key.
+
+Rows that sync carry a `u` field: the time they last changed, set by comparing each save
+against a snapshot of the previous one.
+
+**Migrations run at every load**, in a fixed order, each guarded so it does its work
+once: recipe keys are backfilled, shipped recipes are re-seeded if missing, recipes are
+given ids, missing micronutrients are filled in, and the coach's base is repaired. A
+throw in any of them stops the page before it draws — see [Traps](#traps).
+
+## Changing the food data
+
+One file, no dependencies. The food table is a pipe-delimited block inside the
+`<script>`, forty fields a line:
 
 ```
 name | food group | kJ | protein | fat | saturated | carbs | sugars | fibre |
@@ -878,29 +1567,241 @@ typed in by hand, with no key and no ingredients, is left as it is, because ther
 nothing honest to fill it from.
 
 The public food key on the end joins each food to `MEASURES`, the portions block that
-follows it. Activities and their MET values sit below both in `ACTIVITIES`.
+follows it. Activities and their MET values — fifty-two of them — sit below both in
+`ACTIVITIES`.
 
-Both blocks are generated, not hand-edited. `tools/build_ausnut.py` reads the three
-FSANZ workbooks and writes them; it takes the AFCD-only rows from the commit that
-introduced them rather than from the working copy, so re-running it reproduces its own
-output instead of folding it back in. Point the paths at your copies of the workbooks
-and run it.
+**The main table.** Both blocks are generated, not hand-edited. `tools/build_ausnut.py`
+reads the three FSANZ workbooks and writes them; it takes the AFCD-only rows from the
+commit that introduced them rather than from the working copy, so re-running it
+reproduces its own output instead of folding it back in. Point the paths at your copies
+of the workbooks and run it.
 
-The starter recipes are generated too, from `tools/recipes.json` — one entry per recipe,
-ingredients as `[search query, grams for one, label]`, plus its variations and the
-per-serve macros it claims. `tools/foodmap.json` pins each search query to a public food
-key, because a name lookup is the wrong thing to depend on for data that ships. Optional
-`image` and `source` fields ride through both scripts untouched, so a photograph or a
-partner's range needs data rather than code.
+**There are four ways to add a food, and which one is right depends on what it is:**
 
-    node tools/build_recipes.mjs   # resolve keys, double to two serves, check against the
-                                   # claimed macros → tools/recipes.built.json
+| it is | add it as | how |
+|---|---|---|
+| A generic thing with no panel, worked out from analysed foods | a **derived** food | One line in `DERIVED` with the next `D0000NN` key, its portions in `DERIVED_MEASURES`, and a sentence in `DERIVED_NOTES` saying what it was built from. The note is not optional. |
+| A restaurant dish | an **Eating out** dish | An ingredient list and a served weight in `tools/build_dishes.py`; paste the three blocks it prints. |
+| Something to cook | a **recipe** | Below. |
+| A branded product with a real panel | one of the user's **own foods** | Scan it in the app. It is theirs, not the app's, and does not belong in the shipped file. |
+
+For the last of those there is also a back door: a row inserted into `et_foods` for an
+account appears on that account's devices at the next sync. The `data` object is the
+food as the app stores it — `name`, `cat: "Your foods"`, `liquid`, the macros per 100,
+optional `serves` as `[{label, g}]`, and optional `microFrom: {key, name}` to borrow
+micronutrients from an analysed food. Three airline meals were added to one account this
+way.
+
+**Recipes** are generated from `tools/recipes.json` — one entry per recipe, ingredients
+as `[search phrase, grams, label]`, plus its variations and the per-serve macros it
+claims. `tools/foodmap.json` pins each phrase to a public food key, because a name lookup
+is the wrong thing to depend on for data that ships. Optional `image` and `source` fields
+ride through both scripts untouched, so a photograph or a partner's range needs data
+rather than code.
+
+A recipe with no `servings` field is taken as written for one and doubled, so a batch
+feeds two. A recipe that states `servings` is used at the weights given.
+
+    node tools/build_recipes.mjs   # resolve keys, check against the claimed macros
+                                   # → tools/recipes.built.json
     node tools/seed_recipes.mjs    # compute per-100 g nutrition incl. micros
                                    # → tools/seed-recipes.json
 
-The second file's contents are the `SEED_RECIPES` block in `index.html`, verbatim. Both
-scripts drive the page itself through Playwright rather than reimplementing the
-nutrition maths, so the seeded numbers cannot drift from what the app would compute.
+The second file's contents are the `SEED_RECIPES` block in `index.html`, verbatim — one
+very long line, replaced whole. Both scripts drive the page itself through Playwright
+rather than reimplementing the nutrition maths, so the seeded numbers cannot drift from
+what the app would compute. Each has the path to a Chromium binary near the top, taken
+from the `CHROME` environment variable when set; that default will need changing on
+another machine.
+
+A new shipped recipe reaches existing users on their next load, through the same seeding
+that restores one that went missing.
+
+## Testing
+
+**There is no test suite in this repository, and that is the largest gap in it.**
+
+Through development the app was checked with around twenty Playwright scripts — a
+regression pass over the main flows, and one script per feature covering navigation,
+water, recipes, the dishes, search, the keyboard layout, the ingredient editor, the coach
+fix, the supplement reader, and the sync merge including deletion and the recipe
+migration. They lived in a scratch directory on the machine doing the work, were never
+committed, and are gone. What they established is recorded in the commit messages, which
+are detailed and worth reading before changing anything they describe.
+
+What a replacement needs to do is not complicated, because the app has no build and its
+functions are globals:
+
+    import { chromium } from 'playwright';
+    const b = await chromium.launch();
+    const p = await b.newPage({ viewport: { width: 414, height: 896 } });
+    const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto('file:///…/index.html');
+    // every function and the whole state object S are reachable:
+    const kj = await p.evaluate(() => dayEnergy(todayISO()).target);
+
+Three practices are worth keeping, each learned from a bug that got through:
+
+- **Test from a state that has history, not only from a fresh one.** A leftover line
+  called `.forEach` on an object. It threw only once that object existed, which was
+  after the first sync on the build that introduced it; every test started from an empty
+  state and none could reach it. Users got a blank screen at launch.
+- **Stub `sbRest` to test sync.** Replace it in the page with a function over an
+  in-memory object and the whole merge runs for real, including a second "device".
+  That is how the deletion rules were found to be wrong in two places.
+- **Chromium is not Safari.** The one-page report passed every check and failed on
+  every iPhone. Anything involving printing, the keyboard, fixed positioning or the
+  camera needs a real device before it is believed.
+
+What cannot be checked without a phone: the camera, the barcode decoder against real
+packaging, the keyboard, and the label reader against a real photograph. The supplement
+reader in particular has been verified by replaying what the model should return, and
+by one real bottle.
+
+## Traps
+
+Things that have gone wrong, and will again if forgotten.
+
+**An installed phone keeps running the old file.** There is no service worker and no
+cache-busting, so an update arrives whenever the browser decides to revalidate —
+promptly in a tab, sometimes not for a long while in a home-screen app. Check the build
+at the foot of **Account & data** before believing a fix has landed. To force it: open the site in
+Safari and pull down to reload. **Do not tell anyone to delete the app from the home
+screen** — on iOS that erases its local storage, and for anyone not signed in that is
+everything. A small version check that offers a reload would end this; it is not built.
+
+**Sign in before anything else on a reinstall.** Setting up first stamps a new profile
+as newer than the server's, and it is pushed over the top. Rows survive; settings and
+coach history do not.
+
+**A throw during start-up is a blank app.** Migrations run before the first draw. If one
+throws, the page keeps every placeholder and shows no meals, and looks like data loss.
+It is not — the state is untouched — but it is total. Navigating to another day redraws
+and appears to fix it, which is the tell.
+
+**`@page { size }` does nothing in Safari.** See [The coach report](#the-coach-report).
+
+**`position: fixed` inside a momentum scroller is unreliable on iOS.** Lay it out as a
+flex column with the bar outside the scroller.
+
+**A number input cannot show `1,000`.** Anything formatted for display with a thousands
+separator must not be reused as an input's value.
+
+**Reading `styleSheets[0]` reads Google Fonts**, which is cross-origin and throws.
+
+**Two things both named `wt-`** — the water list and the weigh-ins — once collided on
+element ids. Prefixes here are short; check before adding one.
+
+**The Chinese search terms are `\uXXXX` escapes** in the source. Keep them that way.
+
+**The Supabase project is not only this app's.**
+
+## Unfinished
+
+Known and unresolved, roughly in order of how much they matter.
+
+**No tests in the repository.** Above.
+
+**No update mechanism.** Above.
+
+**Change tracking is not primed at launch.** Each save stamps a row as changed by
+comparing it with a snapshot of the previous save, and that snapshot starts empty when
+the page loads. So the first save after every launch stamps *every* row as changed now,
+and the next sync uploads all of them. On one device that is waste and nothing worse. On
+two it is a real hazard: a device that is opened offline, or edited in the moment before
+its launch sync returns, stamps its stale copies newer than the other device's real
+edits and wins. Priming the snapshot from the loaded state in `load()` would close it.
+The same mechanism is behind the reinstall trap.
+
+**The coach on the one active account reads off, with no target and no history.** It was
+on, with a base and one adjustment, until the day a start-up crash was fixed. Whether it
+was switched off by hand or reset by something is not known and was never confirmed.
+
+**`et_weights.src` is unused.** The column was added for a feature — tagging which scale
+a reading came from, after a comparison of an Evolt 360 scan against a Garmin scale —
+that was never built. No row has a value in it. It can be dropped.
+
+**Coach and client linking is designed and not built.** The agreed shape: the coach
+enters the athlete's email, the athlete gets an invitation to accept, and on acceptance
+the coach can generate that athlete's report. An invite token, a delivery method that
+can be swapped, and an accept screen. Today anyone can generate only their own.
+
+**Per-meal search history does not sync.** It lives in `mealUse`, which is not in the
+profile that is uploaded, so a new device starts with the flat recent list and relearns.
+
+**A label on an added ingredient cannot be edited.** Ingredients that ship with a recipe
+have one; one you add shows its database name.
+
+**Generic portion rules can duplicate a specific one.** Any food whose name starts with
+*Croissant* is offered a 60 g croissant by rule, beside whatever its own measures say.
+Suppressing a rule portion when an official one has the same label would change the
+portion lists of 232 foods, mostly breads and cereals where the second choice is
+legitimate, so it was left.
+
+**The scanner's interaction is undecided.** Whether the camera should keep auto-reading
+barcodes, or wait for a button, was discussed and parked.
+
+**`et_recipes` policies are written differently** from the other four tables'. Same
+effect; worth making uniform the next time the schema is touched.
+
+**Borrowed micronutrients are not scaled.** A food borrows another's per-100 figures as
+they are. Where the two differ in water content — a cup noodle against drained noodles —
+the borrowed values are off by that ratio.
+
+**`claude-proxy`'s default model is old.** Deliberately; see above. It wants a decision
+from whoever owns the other app.
+
+## How this document was checked
+
+This file was rewritten on 28 December 2026 against commit `6324f4d`, for a handover,
+and written to be audited. What stands behind each kind of claim:
+
+**Checked mechanically against the code** — sixty assertions, all passing, run with the
+page loaded in a browser so the figures are the app's own and not a reading of the
+source: every food count (4,127 · 4 · 22 · 4,153 · 348 by volume · 2,604 with measures
+· 25 categories), the rule, synonym, phrase and activity counts, the eight recipes and
+the portion steps, every constant quoted (the 8% cap, the seven-day check-in, the
+ten-day half-life, 32,200 kJ/kg, the sweat rate, the fluid targets, the nominal capsule,
+the search weights and caps, the sync delay, the deletion and history caps, the coverage
+and span gates), the model name and request limits, the storage keys, every button label
+quoted in the text, the absence of any print-dialog call or service worker, and that
+every internal link in this file resolves.
+
+**Checked against the live database** on the same day: the five tables with their
+columns and primary keys, the policies on each, the migration list, the function list
+with each function's sign-in setting, the deployed source of `claude-proxy`, and the row
+counts quoted.
+
+**Read in the source, not executed**: the merge and deletion rules in `syncNow()`, the
+coach's arithmetic, the water model, the Open Food Facts routing order, the report
+pipeline, and the start-up order.
+
+**Carried over from the previous version of this file and spot-checked only.** The long
+technical sections — barcode decoding, the running and lifting energy model, the
+vitamin and mineral reasoning, the ⓘ, the resting-rate models — describe code that has
+not changed since they were written, and the constants in them that could be checked
+were (camera resolution, the four frames, the 160×120 sharpness copy, the 1024-pixel
+downscale, the MET values, the 6% afterburn). **Their measurements were not re-run**:
+the decoder's 22-of-23 test result and its false-positive rate, the three-to-eight
+millisecond timings, the word counts before and after the ⓘ, and the worked carbohydrate
+figures under *Fuel around training* are as originally reported.
+
+**Could not be verified from where this was written**, and are stated as inference
+wherever they appear:
+
+- Which branch and folder GitHub Pages builds from.
+- The Supabase Auth settings: which providers are enabled, the Redirect URLs allow-list
+  and the Site URL. What is written about them comes from the sign-in code and a comment
+  in it describing a past misdirected link.
+- That `ANTHROPIC_API_KEY` is currently set. The function reads it; the label reader
+  worked in September.
+- Anything that needs a phone: the camera, the keyboard, the share sheet, and the two
+  PDFs on iOS. Each was confirmed on a real device during development, by its owner, and
+  not since.
+
+**Two faults this audit found and did not fix**, because the brief was the document:
+that no tests are in the repository, and that change tracking is not primed at launch.
+Both are under [Unfinished](#unfinished).
 
 ## Sources
 
@@ -912,4 +1813,19 @@ Food Standards Australia New Zealand, *Australian Food Composition Database — 
 <https://www.foodstandards.gov.au/science-data/food-nutrient-databases/afcd/data-files>
 
 National Health and Medical Research Council, *Nutrient Reference Values for Australia
-and New Zealand*. <https://www.nrv.gov.au>
+and New Zealand* — the vitamin and mineral targets, the upper levels, and the Adequate
+Intake for fluids. <https://www.nrv.gov.au>
+
+National Health and Medical Research Council, *Australian Dietary Guidelines* — standard
+serves, and the free-sugars limit.
+
+American College of Sports Medicine, *Guidelines for Exercise Testing and Prescription*
+— the metabolic equations for running and walking, and measured sweat rates.
+
+Ainsworth et al., *Compendium of Physical Activities* — MET values.
+
+Elia (1992) and Wang et al. (2010) — organ and tissue metabolic rates, for the
+tissue-level resting model.
+
+Open Food Facts — branded product data, under the Open Database License.
+<https://au.openfoodfacts.org/>
