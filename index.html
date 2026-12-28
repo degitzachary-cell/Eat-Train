@@ -337,6 +337,20 @@ button.sec{cursor:pointer}
 [hidden]{display:none!important}
 .sec[hidden]{display:none}
 button.sec:hover{background:var(--surface-2)}
+.wk-row{display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line-soft)}
+.wk-row.on .wk-day b{color:var(--accent)}
+.wk-day{width:76px; flex:none; text-align:left; background:none; border:none; padding:0; color:var(--ink)}
+.wk-day b{display:block; font-size:13px; font-weight:600}
+.wk-day span{font-size:10.5px; color:var(--ink-3)}
+.wk-mid{flex:1; min-width:0}
+.wk-num{font-family:var(--disp); font-size:14px; color:var(--ink-3)}
+.wk-num b{color:var(--ink); font-weight:500}
+.wk-bar{position:relative; height:3px; margin-top:6px; background:var(--line)}
+.wk-bar i{position:absolute; left:0; top:0; bottom:0; max-width:100%; background:var(--ink)}
+.wk-bar i.over{background:var(--over)}
+.wk-bar u{position:absolute; top:-3px; bottom:-3px; width:1.5px; background:var(--accent)}
+.wk-row .iconbtn{flex:none; font-size:17px}
+.wk-gap{width:34px; flex:none}
 .sec-h{display:flex; align-items:baseline; gap:8px; margin-bottom:8px}
 .sec-h h3{font-size:10px; letter-spacing:.18em; text-transform:uppercase;
   color:var(--ink-3); font-weight:700}
@@ -852,10 +866,16 @@ body.dragging{cursor:grabbing}
     <button data-sub="overview" aria-pressed="true">Overview</button>
     <button data-sub="log" aria-pressed="false">Log</button>
     <button data-sub="nutrition" aria-pressed="false">Nutrition</button>
+    <button data-sub="week" aria-pressed="false">Week</button>
+  </div>
+
+  <div class="subpane" data-pane="week">
+  <div class="pane" id="week-pane"></div>
   </div>
 
   <div class="subpane on" data-pane="overview">
   <div class="pane">
+    <button class="sec" id="ov-week"></button>
     <div class="sec">
       <div class="sec-h"><h3>Macros</h3><span class="right" id="ov-macro-note">&mdash;</span></div>
       <div class="macros" id="ov-macros"></div>
@@ -1148,7 +1168,7 @@ body.dragging{cursor:grabbing}
       <label class="f"><span>Protein g/kg</span><input type="number" id="p-ppk" inputmode="decimal" min="0.8" max="3.5" step="0.1" value="1.8"></label>
       <label class="f"><span>Fat g/kg</span><input type="number" id="p-fpk" inputmode="decimal" min="0.4" max="2" step="0.1" value="0.9"></label>
     </div>
-    <p class="hint" id="ppk-note">Carbohydrate fills whatever energy is left after protein and fat are set.</p>
+    <p class="hint" id="ppk-note">Carbohydrate fills whatever energy is left after protein, fat and your fibre target.</p>
     <div class="eyebrow" style="margin:14px 0 7px">Fuel around training</div>
     <div class="seg" id="p-periodise" role="group" aria-label="Carb periodisation">
       <button data-per="off" aria-pressed="true">Even</button>
@@ -1330,9 +1350,12 @@ body.dragging{cursor:grabbing}
       <label class="f"><span>Sugars (g)</span><input type="number" id="c-sug" inputmode="decimal" min="0" step="0.1"></label>
       <label class="f"><span>Fibre (g)</span><input type="number" id="c-fib" inputmode="decimal" min="0" step="0.1"></label>
       <label class="f"><span>Sodium (mg)</span><input type="number" id="c-na" inputmode="decimal" min="0" step="1"></label>
+      <label class="f"><span>Alcohol (g)</span><input type="number" id="c-alc" inputmode="decimal" min="0" step="0.1"></label>
     </div>
+    <div id="c-check" aria-live="polite" hidden></div>
     <p class="hint" id="c-hint2">Straight off the Nutrition Information Panel. If the panel only lists a serve,
-      switch to <strong>Per serve</strong> and enter the serve size — the rest is worked out for you.</p>
+      switch to <strong>Per serve</strong> and enter the serve size — the rest is worked out for you. Leave a
+      row blank if the panel does not print it.</p>
     <!-- A panel carries the eight numbers the law requires. Everything else a
          food contains has to come from somewhere, and FSANZ analysed the
          generic version of almost anything branded. -->
@@ -1431,7 +1454,8 @@ body.dragging{cursor:grabbing}
         </svg>
       </button>
     </div>
-    <p class="hint" id="scan-note" style="margin-top:10px">Starting the camera…</p>
+    <p class="hint" id="scan-note" style="margin-top:10px" aria-live="polite">Starting the camera…</p>
+    <div class="chips" id="scan-rows" style="margin-top:8px" hidden></div>
     <!-- The panel leads because it is the product's own figures, and it is on
          every pack. A barcode only helps when somebody has already typed that
          product into Open Food Facts. -->
@@ -9039,9 +9063,35 @@ var MODEL_NAMES = {mifflin:'Mifflin-St Jeor', katch:'Katch-McArdle', tissue:'Tis
    weigh-ins is weighted correctly rather than treated as one step.
    ------------------------------------------------------------------------- */
 var TREND_HALFLIFE = 10;
-function trendSeries(){
+/* A mistyped weigh-in. One 85 kg among a run of 74s turned a loss of 0.3 kg a
+   week into a gain of 0.8, which is enough to have the coach cut a target that
+   was working. A reading more than 4% from the middle of its neighbours — up to
+   three either side, within three weeks — is left out of the arithmetic and
+   says so in the history. A real change is confirmed by the readings after it,
+   and from then on it counts. */
+var ODD_WEIGHT = 0.04;
+function oddWeight(ws, i){
+  function near(step){
+    var out = [];
+    for (var j = i + step; j >= 0 && j < ws.length && out.length < 3; j += step){
+      if (Math.abs(daysBetween(ws[j].d, ws[i].d)) > 21) break;
+      out.push(+ws[j].kg);
+    }
+    return out;
+  }
+  var n = near(-1).concat(near(1)).sort(function(a, b){ return a - b; });
+  if (n.length < 3) return false;
+  var m = Math.floor(n.length / 2);
+  var mid = n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2;
+  return Math.abs(+ws[i].kg - mid) > mid * ODD_WEIGHT;
+}
+function soundWeights(){
   var ws = (S.weights || []).filter(function(w){ return +w.kg > 0; })
     .sort(function(a,b){ return a.d < b.d ? -1 : 1; });
+  return ws.filter(function(w, i){ return !oddWeight(ws, i); });
+}
+function trendSeries(){
+  var ws = soundWeights();
   var out = [], t = null;
   for (var i = 0; i < ws.length; i++){
     if (t === null) t = +ws[i].kg;
@@ -9136,7 +9186,7 @@ function measured(){
 function measuredBaseline(){
   var a = measured();
   if (!a.ok || !S.profile.useMeasured) return null;
-  var b = a.tdee - avgTraining(28);   // strip the window's average training
+  var b = a.tdee - a.train;           // strip the training of the same days
   return b > 0 ? b : null;            // today's own sessions go back on top
 }
 
@@ -9294,14 +9344,161 @@ function dayEnergy(iso){
   /* A coached target is a measured answer and beats the formula, but it is a
      resting-day number: today's own training still gets added to it. */
   var coach = S.coach && S.coach.on && S.coach.target;
-  var pf = periodiseFactor(iso);
+  /* A day that has not come has no training in it yet, which would read as a
+     rest day and ease it off before anyone knew. */
+  var pf = iso > todayISO() ? 1 : periodiseFactor(iso);
   /* The factor is applied to the rest-day base only: the training energy is
      already the cost of the session and should not be scaled twice. */
   var base0 = coach ? S.coach.target : base * goal.mult;
-  var target = Math.max(base0 * pf + train, rmr());
-  return {base:base, train:train, burn:burn, eaten:eaten, target:target,
+  var plain = Math.max(base0 * pf + train, rmr());
+  /* What the week plan moved onto or off this day. */
+  var shift = weekShift(iso);
+  var target = Math.max(plain + shift, Math.min(plain, dayFloor(plain)));
+  return {base:base, train:train, burn:burn, eaten:eaten, target:target, plain:plain,
+          shift:target - plain,
           remaining:target - eaten, balance:burn - eaten, goal:goal,
           measured:mb !== null, coached:!!coach, periodise:pf};
+}
+
+/* ------------------------------ the week ---------------------------------
+   A day is a blip. The budget that decides anything is the week's, so the week
+   can be planned as one: move energy from a quiet Tuesday to a Saturday dinner
+   and the total stays put.
+
+   Stored as an offset per day, never as a target. The coach, the goal and the
+   training you log all go on moving the day underneath, and the offset rides
+   on top of whatever that comes to. It lives in the profile, so it syncs with
+   everything else there.
+
+     S.profile.week = {plans: {'2026-12-28': [0,0,-400,...]},     Monday first
+                       every: {from:'2026-12-28', s:[...]}}      or null
+   ------------------------------------------------------------------------- */
+var WEEK_KEEP = 60;                     // plans kept, in weeks
+function mondayOf(iso){ return shiftISO(iso, -((isoToDate(iso).getDay() + 6) % 7)); }
+function weekPlan(mon){
+  var w = S.profile.week;
+  if (!w) return null;
+  if (w.plans && w.plans[mon]) return w.plans[mon];
+  return w.every && mon >= w.every.from ? w.every.s : null;
+}
+function weekShift(iso){
+  if (!S.profile.week) return 0;
+  var mon = mondayOf(iso), p = weekPlan(mon);
+  return p ? +p[daysBetween(mon, iso)] || 0 : 0;
+}
+/* How low a plan may take a day: a fifth off, and never under resting rate.
+   Paying a big Saturday back by barely eating on Sunday is not a plan. */
+function dayFloor(plain){ return Math.max(plain * 0.8, rmr()); }
+
+/* The week holding a day. The budget is the seven plain targets, so training
+   adds to it as it is logged. A day that has passed counts as what you ate, or
+   as its target if nothing was logged — an empty Tuesday is a gap in the diary
+   and not 2,000 Cal saved. */
+function weekOf(iso){
+  var mon = mondayOf(iso), now = todayISO(), out = {mon:mon, budget:0, used:0, eaten:0, days:[]};
+  for (var i = 0; i < 7; i++){
+    var d = shiftISO(mon, i), e = dayEnergy(d);
+    var x = {iso:d, i:i, past:d < now, today:d === now, eaten:e.eaten, target:e.target,
+             plain:e.plain, shift:e.shift, blank:d < now && !(e.eaten > 0)};
+    out.budget += e.plain; out.eaten += e.eaten;
+    out.used += x.blank ? e.target : e.eaten;
+    out.days.push(x);
+  }
+  out.left = out.budget - out.used;
+  out.open = out.days.filter(function(x){ return !x.past; });
+  return out;
+}
+/* Before this week's or a repeating plan is changed, the weeks a repeating one
+   has already covered are written down as they were. Otherwise editing it next
+   month would rewrite the targets of days you have already eaten. */
+function freezeWeeks(w){
+  if (!w.every) return;
+  var now = mondayOf(todayISO());
+  for (var m = w.every.from, n = 0; m < now && n < WEEK_KEEP; m = shiftISO(m, 7), n++)
+    if (!w.plans[m]) w.plans[m] = w.every.s.slice();
+}
+function weekStore(){
+  var w = S.profile.week = S.profile.week || {plans:{}, every:null};
+  w.plans = w.plans || {};
+  freezeWeeks(w);
+  return w;
+}
+/* `once` keeps a change to this week. Otherwise a repeating week takes it for
+   the weeks after as well, unless this one has already gone its own way. */
+function setWeekPlan(mon, shifts, once){
+  var w = weekStore(), s = shifts.map(function(x){ return Math.round(x * 100) / 100; });
+  if (w.every && !once && !w.plans[mon]) w.every = {from:mon, s:s};
+  else w.plans[mon] = s;
+  Object.keys(w.plans).sort().reverse().slice(WEEK_KEEP).forEach(function(k){ delete w.plans[k]; });
+  save(); renderAll();
+}
+function repeatWeek(on){
+  var mon = mondayOf(todayISO()), w = weekStore();
+  var cur = weekOf(mon).days.map(function(x){ return Math.round(x.shift); });
+  if (on){
+    /* The shape repeats and the total does not. A week that is paying back an
+       overspend sums to less than nothing, and repeated as it stands it would
+       be a diet nobody chose. */
+    var lean = cur.reduce(function(a, b){ return a + b; }, 0) / 7;
+    w.every = {from:mon, s:cur.map(function(x){ return Math.round(x - lean); })};
+    if (Math.abs(lean) < 5) delete w.plans[mon]; else w.plans[mon] = cur;
+  } else { w.every = null; w.plans[mon] = cur; }
+  save(); renderAll();
+}
+/* Days still to come go back to even, and stop repeating. */
+function resetWeek(){
+  var w = weekOf(todayISO());
+  weekStore().every = null;
+  setWeekPlan(w.mon, w.days.map(function(x){ return x.past ? x.shift : 0; }), true);
+}
+/* Hand an amount out over some days as evenly as their floors allow, and return
+   what would not fit. Negative takes away. */
+function dealOut(days, shifts, amount){
+  var open = days.slice();
+  while (open.length && Math.abs(amount) > 1){
+    var each = amount / open.length, next = [];
+    open.forEach(function(x){
+      var room = each < 0 ? Math.min(dayFloor(x.plain) - x.plain - shifts[x.i], 0) : Infinity;
+      var give = each < 0 ? Math.max(each, room) : each;
+      shifts[x.i] += give; amount -= give;
+      if (each > 0 || give > room + 0.5) next.push(x);
+    });
+    if (each > 0) break;
+    open = next;
+  }
+  return amount;
+}
+/* Nudge one day and let the other days still to come pay for it. */
+function moveDay(i, kj){
+  var w = weekOf(todayISO()), x = w.days[i];
+  if (!x || x.past) return;
+  var others = w.open.filter(function(d){ return d.i !== i; });
+  if (!others.length){ toast('No days left this week to swap with.'); return; }
+  var shifts = w.days.map(function(d){ return d.shift; });
+  if (kj < 0) kj = Math.max(kj, Math.min(dayFloor(x.plain) - x.plain - x.shift, 0));
+  if (Math.abs(kj) < 1){ toast('That day is as low as it goes.'); return; }
+  var short = dealOut(others, shifts, -kj);              // what the others could not give
+  shifts[i] += kj + short;
+  if (Math.abs(kj + short) < 1){ toast('The other days are as low as they go.'); return; }
+  setWeekPlan(w.mon, shifts);
+}
+/* Put the rest of the week back on budget: whatever the days gone by came in
+   over or under is shared across the ones still to come. */
+function spreadWeek(){
+  var w = weekOf(todayISO()), shifts = w.days.map(function(d){ return d.shift; });
+  var short = dealOut(w.open, shifts, weekOwed(w));
+  setWeekPlan(w.mon, shifts, true);
+  toast(Math.abs(short) > 400
+    ? 'Spread as far as it safely goes. ' + fmtE(Math.abs(short), true) + ' stays over.'
+    : 'Spread over ' + w.open.length + ' day' + (w.open.length === 1 ? '' : 's') + '.');
+}
+/* What the days still to come would have to change by to land on budget. */
+function weekOwed(w){
+  var used = 0, planned = 0;
+  w.days.forEach(function(x){
+    if (x.past) used += x.blank ? x.target : x.eaten; else planned += x.target;
+  });
+  return w.budget - used - planned;
 }
 /* The resting-day target: what today would ask for with no session in it and
    nothing moving it around the week. The coach measures against this, and
@@ -9341,13 +9538,26 @@ function periodiseFactor(iso){
   return p.f[p.f.length - 1];
 }
 
+/* What a gram is worth on an Australian label (Food Standards Code, Schedule
+   11). Everything that turns grams into energy uses these. */
+var KJ_G = {p:17, c:17, f:37, fib:8, alc:29};
+function macroKj(x){
+  var t = 0;
+  for (var k in KJ_G) t += (+x[k] || 0) * KJ_G[k];
+  return t;
+}
+function fibreTarget(){ return S.profile.sex === 'm' ? 30 : 25; }
+/* Carbohydrate here is what an Australian panel prints, which leaves fibre
+   out, so the energy in the fibre has to come off before the rest is handed to
+   carbs. Carbs at 16 with no room for fibre meant hitting every macro exactly
+   landed 130 Cal over on a 2,400 Cal day. */
 function macroTargets(targetKj){
   var kg = bodyKg();
   var pg = (+S.profile.ppk || 0) * kg;
   var fg = (+S.profile.fpk || 0) * kg;
-  var left = targetKj - pg * 17 - fg * 37;
-  var cg = Math.max(left / 16, 0);
-  return {p:pg, f:fg, c:cg};
+  var fib = fibreTarget();
+  var left = targetKj - pg * KJ_G.p - fg * KJ_G.f - fib * KJ_G.fib;
+  return {p:pg, f:fg, c:Math.max(left / KJ_G.c, 0), fib:fib};
 }
 
 /* -------------------------------- coach -----------------------------------
@@ -9376,21 +9586,31 @@ function coachDue(){
   if (!c.last) return true;
   return daysBetween(c.last, todayISO()) >= CHECK_DAYS;
 }
-/* Adherence: how much of the week was actually recorded, and how close intake
-   sat to what was asked. Both matter — a fully logged week at 60% of target is
-   not adherence, it is a different diet. */
+/* A day logged in full, near enough. Breakfast and nothing else is not a day of
+   eating 400 Cal, and averaged in as one it would read as a much lower
+   expenditure than you have. Half of resting rate is the line. */
+function fullDay(iso){
+  var kj = dayTotals(iso).kj;
+  return kj > 0 && kj >= rmr() * 0.5;
+}
+/* How much of the last seven full days was recorded, and how close each came to
+   what that day asked for, training included. */
 function coachAdherence(){
-  var days = lastDays(CHECK_DAYS, todayISO());
-  var logged = days.filter(function(d){ return dayTotals(d).kj > 0; });
-  var c = coachState();
-  var ref = c.target || restBase();
+  var days = lastDays(CHECK_DAYS, shiftISO(todayISO(), -1));
+  var logged = days.filter(fullDay);
   var hits = logged.filter(function(d){
-    var k = dayTotals(d).kj;
-    return ref > 0 && Math.abs(k - ref) / ref <= 0.15;
+    var e = dayEnergy(d);
+    return e.target > 0 && Math.abs(e.eaten - e.target) / e.target <= 0.15;
   });
   return {logged:logged.length, days:CHECK_DAYS, onTarget:hits.length,
-          coverage: logged.length / CHECK_DAYS,
-          meanKj: logged.length ? logged.reduce(function(a,d){ return a + dayTotals(d).kj; }, 0) / logged.length : 0};
+          coverage: logged.length / CHECK_DAYS};
+}
+/* What you ate over the days the trend was read from, less the training on
+   those same days. Null if none of them was logged. */
+function restIntake(days){
+  var on = lastDays(days, shiftISO(todayISO(), -1)).filter(fullDay);
+  if (!on.length) return null;
+  return on.reduce(function(a, d){ return a + dayTotals(d).kj - dayTraining(d); }, 0) / on.length;
 }
 
 function coachProposal(){
@@ -9411,17 +9631,30 @@ function coachProposal(){
     out.why = 'Not enough weigh-ins yet to read a trend. Two or more spread over at least five days.';
     return out;
   }
-  /* The gap between the rate you are getting and the rate you want, priced in
-     energy: one kilogram of body mass is about 32,200 kJ. */
-  var gapKgWk = want - rate;
-  var deltaKj = gapKgWk * KJ_PER_KG_FAT / 7;
+  /* Start from what you ate, not from what you were asked to eat. Your intake
+     and what it did to your weight give what you burn on a rest day; the goal
+     rate off that gives the target. One kilogram of body mass is about
+     32,200 kJ.
+
+     It used to move the old target by the gap between the two rates and never
+     look at intake. Someone 600 Cal over a target that was right, and so not
+     losing, had it cut — which is asking for less from a person already not
+     managing the first number. */
+  var ate = restIntake(21);
+  var burn = ate - rate * KJ_PER_KG_FAT / 7;             // rest-day expenditure, measured
+  var deltaKj = burn + want * KJ_PER_KG_FAT / 7 - cur;
   var capped = Math.max(Math.min(deltaKj, cur * MAX_STEP), -cur * MAX_STEP);
   var next = Math.max(cur + capped, rmr());
+  var over = ate - cur;                                  // against the rest-day base
   out.next = next; out.delta = next - cur; out.ok = true;
+  out.burn = burn; out.over = over;
   out.why = 'Trend is ' + (rate >= 0 ? '+' : '') + g(rate, 2) + ' kg/wk against a target of ' +
     (want >= 0 ? '+' : '') + g(want, 2) + '. ' +
+    (Math.abs(over) > cur * 0.07
+      ? 'You ate about ' + fmtE(Math.abs(over), true) + ' a day ' + (over > 0 ? 'over' : 'under') +
+        ' target, and that is allowed for. ' : '') +
     (Math.abs(out.delta) < cur * 0.01
-      ? 'That is close enough — holding.'
+      ? 'Your target still fits, so it stays.'
       : (out.delta > 0 ? 'Adding ' : 'Taking off ') + fmtE(Math.abs(out.delta), true) + ' a day.') +
     (Math.abs(deltaKj) > Math.abs(capped) + 1
       ? ' Capped at ' + Math.round(MAX_STEP * 100) + '% — big jumps overshoot.' : '');
@@ -10321,6 +10554,71 @@ function renderToday(){
   renderTrainingList('tr-list', 'tr-total');
   renderOverview(e);
   renderMealBar(e);
+  renderWeek();
+}
+
+/* The week as one budget, with a line for each day. The figures are the ones
+   dayEnergy() gives every other screen, so the day view and the week cannot
+   disagree about what Saturday is for. */
+function renderWeek(){
+  var box = el('week-pane'); if (!box) return;
+  var w = weekOf(DAY), cur = w.mon === mondayOf(todayISO()), n = w.open.length;
+  var over = w.left < 0, plan = S.profile.week || {}, owed = weekOwed(w);
+  /* Per day over what is left of it, today's own eating included. */
+  var each = n ? Math.max(w.left + (w.open[0].today ? w.open[0].eaten : 0), 0) / n : 0;
+  var span = shortDate(w.mon) + ' to ' + shortDate(shiftISO(w.mon, 6));
+
+  var ov = el('ov-week');
+  ov.hidden = !cur;
+  ov.innerHTML = '<div class="sec-h" style="margin:0"><h3>This week</h3><span class="right">' +
+    fmtE(Math.abs(w.left), true) + (over ? ' over' : ' left' + (n > 1 ? ' · ' + fmtE(each) + ' a day' : '')) +
+    '</span></div>';
+
+  var top = Math.max.apply(null, w.days.map(function(x){ return Math.max(x.eaten, x.target); }).concat(1));
+  var rows = w.days.map(function(x){
+    var name = isoToDate(x.iso).toLocaleDateString('en-AU', {weekday:'short'});
+    var sub = x.blank ? 'not logged'
+      : Math.abs(x.shift) >= 20 ? (x.shift > 0 ? '+' : '−') + fmtE(Math.abs(x.shift)) + ' planned'
+      : x.today ? 'today' : '';
+    var pct = x.eaten / top * 100, at = x.target / top * 100;
+    var btn = function(dir, label){
+      return cur && !x.past ? '<button class="iconbtn" data-week-move="' + x.i + ':' + dir + '" aria-label="' +
+        label + ' ' + name + '">' + (dir > 0 ? '+' : '−') + '</button>' : '<span class="wk-gap"></span>';
+    };
+    return '<div class="wk-row' + (x.iso === DAY ? ' on' : '') + '">' +
+      '<button class="wk-day" data-week-day="' + x.iso + '"' + (x.iso > todayISO() ? ' disabled' : '') + '>' +
+        '<b>' + name + '</b><span>' + sub + '</span></button>' +
+      '<div class="wk-mid"><div class="wk-num"><b>' + (x.past || x.eaten > 0 ? (x.blank ? '—' : fmtE(x.eaten)) + ' / ' : '') +
+        '</b>' + fmtE(x.target) + '</div>' +
+        '<div class="wk-bar"><i class="' + (x.eaten > x.target * 1.02 ? 'over' : '') + '" style="width:' + pct.toFixed(1) +
+        '%"></i><u style="left:' + Math.min(at, 99.4).toFixed(1) + '%"></u></div></div>' +
+      btn(-1, 'Take from') + btn(1, 'Add to') + '</div>';
+  }).join('');
+
+  var note = '';
+  if (cur && Math.abs(owed) > w.budget * 0.01)
+    note = '<p class="note" style="margin-top:12px">The days gone by came in ' + fmtE(Math.abs(owed), true) +
+      (owed < 0 ? ' over' : ' under') + '. Spread it and the other ' + n + ' change by about ' +
+      fmtE(Math.abs(owed) / n) + ' each.</p>' +
+      '<button class="btn sm" id="week-spread" style="margin-top:8px">Spread it over the rest of the week</button>';
+  var moved = w.days.some(function(x){ return !x.past && Math.abs(x.shift) >= 1; });
+
+  box.innerHTML = '<div class="sec"><div class="sec-h"><h3>' + (cur ? 'This week' : 'Week') +
+      '</h3><span class="right">' + span + '</span></div>' +
+    '<div class="wtop"><b' + (over ? ' style="color:var(--over)"' : '') + '>' + fmtE(Math.abs(w.left)) + '</b><span>' +
+      (over ? 'over' : 'left') + ' of ' + fmtE(w.budget, true) +
+      (cur && n > 1 && !over ? ' · ' + fmtE(each) + ' a day' : '') + '</span></div>' +
+    '<div style="margin-top:12px">' + rows + '</div>' + note +
+    (cur ? '<div class="btnrow" style="margin-top:14px">' +
+        '<button class="btn sm ghost" id="week-repeat" aria-pressed="' + !!plan.every + '">' +
+          (plan.every ? 'Repeating every week' : 'Repeat every week') + '</button>' +
+        '<button class="btn sm ghost" id="week-even"' + (moved ? '' : ' disabled') + '>Reset</button></div>' +
+      '<p class="hint" style="margin-top:10px">Moving a day takes the difference from the other days still to ' +
+      'come, so the week stays the same. Training adds to it as you log it. A day never drops more than a ' +
+      'fifth, or below your resting rate.</p>' : '') + '</div>';
+}
+function shortDate(iso){
+  return isoToDate(iso).toLocaleDateString('en-AU', {day:'numeric', month:'short'});
 }
 
 /* The overview: the day at a glance, sized to land inside a phone screen. It
@@ -10508,12 +10806,14 @@ function renderMacros(e){
   var pfx = e.periodise && Math.abs(e.periodise - 1) > 0.02
     ? (e.periodise > 1 ? 'fuelled ' : 'eased ') + Math.round(Math.abs(e.periodise - 1) * 100) + '% · '
     : '';
-  var mnote = Math.round(t.p * 17 + t.c * 16 + t.f * 37 + t.alc * 29) > 0
+  if (Math.abs(e.shift) >= 20 * KJ_PER_KCAL)
+    pfx += (e.shift > 0 ? '+' : '−') + fmtE(Math.abs(e.shift)) + ' planned · ';
+  var mnote = tg.p > 0 || tg.f > 0
     ? pfx + 'target from ' + fmtE(e.target, true) : 'set your markers';
   el('macro-note').textContent = mnote;
   el('ov-macro-note').textContent = mnote;
 
-  var fibTarget = S.profile.sex === 'm' ? 30 : 25;
+  var fibTarget = tg.fib;
   var satTarget = e.target * 0.10 / 37;
   var lim = energyLimits(e.target);
   var fsHave = t.m ? t.m.fs || 0 : 0, tfaHave = t.m ? t.m.tfa || 0 : 0;
@@ -11801,6 +12101,7 @@ function renderBodyView(){
      was pushing the weigh-in form off the bottom, which is the one thing on
      this tab you came here to use. */
   var shown = wtAll ? 60 : 6;
+  var sound = soundWeights();
   el('wt-list').innerHTML = ws.length ? ws.slice(0, shown).map(function(w, i){
     var prev = ws[i+1];
     var delta = prev ? w.kg - prev.kg : null;
@@ -11809,6 +12110,7 @@ function renderBodyView(){
     if (has(w.smm)) bits.push(g(w.smm,1) + (w.smmUnit === 'kg' ? ' kg' : '%') + ' muscle');
     if (has(w.bone)) bits.push(g(w.bone,1) + ' kg bone');
     if (has(w.water)) bits.push(g(w.water,1) + '% water');
+    if (sound.indexOf(w) < 0) bits.unshift('too far from the others, so not counted');
     return '<div class="row"><div class="row-main"><div class="t">' + g(w.kg,1) + ' kg</div>' +
       '<div class="s">' + isoToDate(w.d).toLocaleDateString('en-AU',{day:'numeric',month:'short'}) +
       (bits.length ? ' · ' + bits.join(' · ') : '') + '</div></div>' +
@@ -11959,14 +12261,15 @@ function weightSlope(entries){
 /* Measured TDEE: what your intake plus your actual weight change implies.
    Intake that held weight steady WAS your expenditure; drift adjusts it. */
 function adaptiveTDEE(windowDays){
-  var end = todayISO(), start = shiftISO(end, -(windowDays - 1));
-  var eaten = [], covered = 0;
+  /* Up to yesterday. Today is one breakfast until it is over. */
+  var end = shiftISO(todayISO(), -1), start = shiftISO(end, -(windowDays - 1));
+  var eaten = [], covered = 0, train = 0;
   lastDays(windowDays, end).forEach(function(d){
-    var kj = dayTotals(d).kj;
-    if (kj > 0){ eaten.push(kj); covered++; }
+    if (!fullDay(d)) return;
+    eaten.push(dayTotals(d).kj); covered++;
+    train += dayTraining(d);
   });
-  var ws = S.weights.filter(function(w){ return w.d >= start && w.d <= end; })
-                    .sort(function(a,b){ return a.d < b.d ? -1 : 1; });
+  var ws = soundWeights().filter(function(w){ return w.d >= start; });
   var span = ws.length >= 2 ? daysBetween(ws[0].d, ws[ws.length-1].d) : 0;
   if (covered < 10 || ws.length < 3 || span < 10){
     return {ok:false, covered:covered, weighins:ws.length, span:span, needDays:10};
@@ -11975,7 +12278,10 @@ function adaptiveTDEE(windowDays){
   var slope = weightSlope(ws);
   if (slope === null) return {ok:false, covered:covered, weighins:ws.length, span:span, needDays:10};
   var tdee = mean - slope * KJ_PER_KG_FAT;
-  return {ok:true, tdee:tdee, mean:mean, slope:slope, covered:covered,
+  /* Training is averaged over the days the intake came from. Dividing it by the
+     whole window instead left some of it in the resting figure until the window
+     filled up: 340 Cal a day too high after twelve days of running. */
+  return {ok:true, tdee:tdee, mean:mean, slope:slope, covered:covered, train:train / covered,
           weighins:ws.length, span:span, coverage:covered / windowDays};
 }
 
@@ -11995,7 +12301,7 @@ function renderTrends(){
       '<div class="readout"><div class="k">Logged days in window<em>Last 28 days</em></div><div class="v num">' + a.covered + '</div></div>' +
       '<div class="readout"><div class="k">Weigh-ins in window</div><div class="v num">' + a.weighins + '</div></div>';
   } else {
-    var predicted = rmr() * (+S.profile.neat || 1.2) + avgTraining(28);
+    var predicted = rmr() * (+S.profile.neat || 1.2) + a.train;
     _adapt = a;
     var diff = a.tdee - predicted;
     var pctDiff = predicted > 0 ? diff / predicted * 100 : 0;
@@ -12036,11 +12342,6 @@ function renderTrends(){
   } else { el('avg-bal').textContent = '—'; }
 }
 
-function avgTraining(n){
-  var ds = lastDays(n, todayISO());
-  var t = ds.reduce(function(s, d){ return s + dayTraining(d); }, 0);
-  return t / n;
-}
 
 function drawEnergyChart(into){
   var svg = into || el('ch-energy'), W = 340, H = 150, padB = 20, padT = 8, padL = 4;
@@ -13419,8 +13720,9 @@ function openQty(f){
   el('qty-name').textContent = f.name;
   /* A number that was worked out rather than measured says so where it is
      about to be logged, not only in the list it was picked from. */
-  el('qty-note').hidden = !f.derived;
-  el('qty-note').textContent = f.derived || '';
+  var note = [f.derived, missingNote(f)].filter(Boolean).join(' ');
+  el('qty-note').hidden = !note;
+  el('qty-note').textContent = note;
   el('qty-serve').innerHTML = qtyServes.map(function(s, i){
     return '<option value="' + i + '">' + esc(s.label) + '</option>';
   }).join('');
@@ -13519,12 +13821,13 @@ function updateQty(){
   el('qty-per100-lbl').textContent = e.serve
     ? (e.serve.n === 1 ? 'one ' + e.serve.label : g(e.serve.n,1) + ' × ' + e.serve.label)
     : 'total';
+  var nil = qtyFood.nil || [];
+  function chip(n, k, v){
+    return '<span class="chip">' + n + ' <b>' + (nil.indexOf(k) >= 0 ? 'not listed' : v) + '</b></span>';
+  }
   el('qty-macros').innerHTML =
-    '<span class="chip">P <b>' + g(e.p,1) + ' g</b></span>' +
-    '<span class="chip">C <b>' + g(e.c,1) + ' g</b></span>' +
-    '<span class="chip">F <b>' + g(e.f,1) + ' g</b></span>' +
-    '<span class="chip">Fibre <b>' + g(e.fib,1) + ' g</b></span>' +
-    '<span class="chip">Sodium <b>' + g(e.na) + ' mg</b></span>' +
+    chip('P', 'p', g(e.p,1) + ' g') + chip('C', 'c', g(e.c,1) + ' g') + chip('F', 'f', g(e.f,1) + ' g') +
+    chip('Fibre', 'fib', g(e.fib,1) + ' g') + chip('Sodium', 'na', g(e.na) + ' mg') +
     (e.alc > 0.05 ? '<span class="chip">Alcohol <b>' + g(e.alc,1) + ' g</b></span>' : '');
 }
 
@@ -13985,23 +14288,24 @@ function openScan(mode, keep){
 }
 function setScanMode(mode){
   scanMode = mode === 'code' ? 'code' : 'panel';
+  dropSweep();
   scanSeq++;
   if (scan) scan.last = '';
   press('scan-mode', 'scanmode', scanMode);
   el('scan-pane-panel').hidden = scanMode !== 'panel';
   el('scan-pane-code').hidden = scanMode !== 'code';
   /* Said before the photograph rather than after it. */
-  el('scan-panel').disabled = false;
   el('scan-panel-lbl').textContent = signedIn() ? 'Read the panel' : 'Sign in to read panels';
   el('scan-panel-hint').textContent = signedIn()
-    ? 'One photo is sent, on this tap, through your own account.'
+    ? 'Move slowly over the whole panel. Up to ' + SWEEP_MAX + ' photos are sent through your own ' +
+      'account, and it stops by itself once they agree.'
     : 'The reader runs through your account. Without one, use the barcode or type it in.';
   scanNote();
 }
 function scanNote(msg){
   el('scan-note').textContent = msg || scanErr || (scanMode === 'code'
     ? 'Point it at the barcode.'
-    : 'Fill the frame with the nutrition panel and hold still.');
+    : 'Get close enough to read the small print yourself, then start.');
 }
 /* Straight to the form, keeping whatever is already known about the food. */
 function typeNewFood(){
@@ -14011,6 +14315,7 @@ function typeNewFood(){
   el('c-code').value = keep.code || '';
 }
 function stopScan(){
+  dropSweep();
   scanSeq++;
   if (!scan) return;
   if (scan.raf) cancelAnimationFrame(scan.raf);
@@ -14265,11 +14570,118 @@ function borrowSection(declared){
       'gaps from the analysed food, so the app records what it does not know rather than a zero.</p>';
 }
 
+/* The boxes on the form, in the order a panel prints them, and what each one is
+   called when it has to be mentioned. */
+var FORM_ROWS = [['kj','energy'], ['p','protein'], ['f','fat'], ['sat','saturated fat'],
+                 ['c','carbohydrate'], ['sug','sugars'], ['fib','fibre'], ['na','sodium'],
+                 ['alc','alcohol']];
+var FORM_IDS = FORM_ROWS.map(function(r){ return 'c-' + r[0]; });
+/* A number box takes 1700 and quietly refuses 1,700, so what goes into one is
+   never written the way it is shown. */
+function fieldNum(v){ return String(Math.round(v * 100) / 100); }
+function rowNames(keys){
+  return FORM_ROWS.filter(function(r){ return keys.indexOf(r[0]) >= 0; })
+                  .map(function(r){ return r[1]; }).join(', ');
+}
+/* The rows nobody filled in. Alcohol is left out of it: a panel without that
+   row is a food without any. A supplement label is not a panel, and is not
+   missing the eight. */
+function missingRows(has){
+  var keys = FORM_ROWS.map(function(r){ return r[0]; }).filter(function(k){ return k !== 'alc'; });
+  var gone = keys.filter(function(k){ return !has(k); });
+  return gone.length === keys.length ? [] : gone;
+}
+function missingNote(f){
+  return f && f.nil && f.nil.length
+    ? 'Not listed for this food: ' + rowNames(f.nil) + '. Counted as zero.' : '';
+}
+
+/* Does the energy on the panel agree with its own macros? A misread digit or a
+   bad crowd-sourced entry nearly always breaks the sum. FSANZ's own foods sit
+   within 5% of it 96 times in a hundred, so 10% out is worth a look. The 80 kJ
+   floor is for foods with next to nothing in them, where rounding alone is 10%.
+
+   Polyols are the honest exception. They carry anywhere from nothing to 18 kJ a
+   gram and may or may not be inside the carbohydrate figure, so a pack that
+   prints them gets that much slack each way. */
+var POLYOL = /polyol|itol\b|isomalt|glycer|sugar alcohol|allulose|polydextrose/i;
+function energyCheck(f, extra){
+  var sum = macroKj(f), pol = 0;
+  (extra || []).forEach(function(x){ if (POLYOL.test(x.label)) pol += +x.v || 0; });
+  var lo = sum - Math.min(pol, f.c || 0) * KJ_G.c, hi = sum + pol * 18;
+  var off = f.kj < lo ? lo - f.kj : f.kj > hi ? f.kj - hi : 0;
+  return {sum:sum, bad: off > 80 && off > Math.max(sum, f.kj) * 0.1};
+}
+/* The form as it stands, per 100, with blank kept apart from zero. */
+function readForm(){
+  var perServe = el('c-basis').querySelector('[aria-pressed="true"]').dataset.basis === 'serve';
+  var sg = +el('c-serveg').value || 100;
+  var k = perServe ? 100 / sg : 1;
+  var v = {perServe:perServe, sg:sg, k:k};
+  FORM_ROWS.forEach(function(r){
+    v[r[0]] = Math.max(+el('c-' + r[0]).value || 0, 0) * k;
+  });
+  if (isKcal()) v.kj *= KJ_PER_KCAL;
+  v.nil = missingRows(function(key){ return el('c-' + key).value.trim() !== ''; });
+  return v;
+}
+/* 'energy' when there are macros and no energy, 'gap' when the two disagree,
+   null when there is nothing to say. A sum needs all three macros in it. */
+function formFault(v){
+  function no(k){ return v.nil.indexOf(k) >= 0; }
+  if (no('kj')) return macroKj(v) > 0 ? 'energy' : null;
+  if (no('p') || no('f') || no('c')) return null;
+  return energyCheck(v, customOwnExtra).bad ? 'gap' : null;
+}
+/* What was on the form when Save was held back, so a second press on the same
+   figures goes through and a changed figure is looked at again. */
+var formHeld = '';
+function formSig(v){ return FORM_ROWS.map(function(r){ return Math.round(v[r[0]] * 100); }).join(); }
+function saveLabel(){
+  return customIdx !== null ? 'Save changes' : newFoodMeal ? 'Save and set amount' : 'Save food';
+}
+function renderFormCheck(){
+  var v = readForm(), why = formFault(v), box = el('c-check'), html = '';
+  if (formHeld && formHeld !== formSig(v)) formHeld = '';
+  el('c-save').textContent = formHeld && why ? 'Save it anyway' : saveLabel();
+  var said = fmtE(macroKj(v) / v.k, true);
+  if (why === 'energy')
+    html = '<strong>No energy entered.</strong> The macros come to ' + said + '.';
+  else if (why === 'gap')
+    html = '<strong>These do not add up.</strong> The panel says ' + fmtE(v.kj / v.k, true) +
+      ' and its macros come to ' + said + '. Check each row against the pack.';
+  if (html) html = '<p class="hint" style="color:var(--warn)">' + html + '</p>' +
+    '<button class="btn sm ghost" id="c-use-macros" style="margin-top:8px">Use ' + said +
+    ' from the macros</button>';
+  /* Fibre is not a row the law asks for, so its absence is ordinary. */
+  var gone = v.nil.filter(function(k){ return k !== 'fib' && !(k === 'kj' && why); });
+  if (gone.length) html += '<p class="hint">Blank: ' + rowNames(gone) +
+    '. Saved as not listed, and counted as zero.</p>';
+  box.hidden = !html;
+  box.innerHTML = html;
+}
+
+/* Foods are rows by name, on the server and between devices, so a new name is a
+   new row and the old one has to be marked gone or the next sync brings it back
+   as a second food. Whatever pointed at the old name follows it. */
+function renameFood(was, now){
+  if (!S.custom.some(function(c, i){ return i !== customIdx && c.name === was; })) markGone('food', was);
+  function swap(n){ return n === was ? now : n; }
+  S.fav = (S.fav || []).map(swap);
+  S.recent = (S.recent || []).map(swap);
+  Object.keys(S.mealUse || {}).forEach(function(m){
+    if (S.mealUse[m][was]){ S.mealUse[m][now] = S.mealUse[m][was]; delete S.mealUse[m][was]; }
+  });
+  (S.recipes || []).forEach(function(r){
+    (r.items || []).forEach(function(it){ if (!it.key && it.name === was) it.name = now; });
+  });
+}
+
 function openCustom(i){
   customIdx = (typeof i === 'number' && S.custom[i]) ? i : null;
   var c = customIdx === null ? null : S.custom[customIdx];
   el('c-title').textContent = c ? 'Edit food' : 'New food';
-  el('c-save').textContent = c ? 'Save changes' : newFoodMeal ? 'Save and set amount' : 'Save food';
+  formHeld = '';
   el('c-scan').hidden = !!c;
   el('c-scan').classList.remove('ghost');
   el('c-scan-lbl').textContent = 'Scan nutrition panel';
@@ -14278,11 +14690,11 @@ function openCustom(i){
   el('c-name').value = c ? c.name : '';
   el('c-code').value = c && c.code ? c.code : '';
   var kcal = isKcal();
-  function set(id, v){ el(id).value = (v || v === 0) ? g(v, 2) : ''; }
+  function set(id, v){ el(id).value = (v || v === 0) ? fieldNum(v) : ''; }
   set('c-kj', c ? (kcal ? c.kj / KJ_PER_KCAL : c.kj) : '');
-  ['p','f','sat','c','sug','fib','na'].forEach(function(k){
-    set('c-' + k, c ? c[k] : '');
-  });
+  FORM_ROWS.slice(1).forEach(function(r){ set('c-' + r[0], c ? c[r[0]] : ''); });
+  /* A row the pack never printed comes back blank, not as a nought. */
+  ((c && c.nil) || []).forEach(function(k){ el('c-' + k).value = ''; });
   el('c-hint').innerHTML = c
     ? 'Changing this changes it everywhere it is used from now on. Days you have already ' +
       'logged keep the numbers they were logged with.'
@@ -14294,10 +14706,11 @@ function openCustom(i){
      size survive a re-save instead of reverting to grams and 100. */
   customLiquid = !!(c && c.liquid);
   customServeG = (c && c.serves && c.serves[0] && c.serves[0].g !== 100) ? c.serves[0].g : 0;
-  if (customServeG) el('c-serveg').value = g(customServeG, customServeG < 10 ? 1 : 0);
+  if (customServeG) el('c-serveg').value = fieldNum(customServeG);
   panelUnitLabels();
   panelStatus('', false);
   renderCustomMicro();
+  renderFormCheck();
   sheet('sh-custom');
 }
 
@@ -14309,17 +14722,20 @@ function fillNewFood(f, code){
   el('c-code').value = code || '';
   press('c-basis', 'basis', '100');
   el('c-serve-wrap').hidden = true;
-  var kcal = isKcal();
-  function set(id, v){ el(id).value = v ? g(v, 2) : ''; }
-  set('c-kj', f ? (kcal ? f.kj / KJ_PER_KCAL : f.kj) : 0);
-  set('c-p', f && f.p); set('c-f', f && f.f); set('c-sat', f && f.sat);
-  set('c-c', f && f.c); set('c-sug', f && f.sug); set('c-fib', f && f.fib);
-  set('c-na', f && f.na);
+  if (f){
+    var nil = f.nil || [], kcal = isKcal();
+    FORM_ROWS.forEach(function(r){
+      var v = f[r[0]];
+      el('c-' + r[0]).value = v == null || nil.indexOf(r[0]) >= 0 ? ''
+        : fieldNum(r[0] === 'kj' && kcal ? v / KJ_PER_KCAL : v);
+    });
+  }
   el('c-hint').innerHTML = f
     ? 'Pulled from Open Food Facts for <strong>' + esc(code) + '</strong>. It is crowd-sourced ' +
       'and often wrong &mdash; check it against the panel before saving.'
     : 'Nothing came back for <strong>' + esc(code) + '</strong>. Type the panel and it is ' +
       'saved here for next time.';
+  renderFormCheck();
 }
 
 /* ----------------------------- reading a panel ----------------------------
@@ -14336,13 +14752,17 @@ function fillNewFood(f, code){
 var PANEL_MODEL = 'claude-opus-5';
 
 var PANEL_SYSTEM =
-  'You read Australian and New Zealand Nutrition Information Panels from a photograph. ' +
+  'You read Australian and New Zealand Nutrition Information Panels from one frame of a phone ' +
+  'moving over the pack. The frame may show only part of the panel, at an angle or with glare. ' +
+  'Other frames cover the rest and the answers are compared, so report what this frame shows and ' +
+  'nothing from memory of the product. ' +
   'You also read supplement labels, which are a different document and are covered at the end.\n\n' +
   'Reply with JSON Lines: one complete JSON object per line, nothing else. No prose, no ' +
   'markdown, no code fences, no wrapping array. Emit each line as soon as you are sure of it.\n\n' +
   'Order: name, then unit, then serve_g and serves, then the eight rows every panel must carry — kj, ' +
   'protein, fat, sat, carbs, sugars, fibre, sodium — and only then anything else the panel ' +
-  'declares. Sodium is on every Australian panel; do not leave it out.\n\n' +
+  'declares. Work down the panel to its last printed line: the vitamins and minerals sit below ' +
+  'sodium, often in smaller type, and they are the rows most often missed.\n\n' +
   'Line shapes:\n' +
   '  {"f":"name","v":"<product name, including the brand>"}\n' +
   '  {"f":"unit","v":"g" or "ml"}   — is the panel written per 100 g or per 100 mL?\n' +
@@ -14353,7 +14773,8 @@ var PANEL_SYSTEM =
   '  kj kJ · protein g · fat g · sat g · carbs g · sugars g · fibre g · sodium mg\n' +
   '  ca mg · fe mg · mg mg · ph mg · k mg · zn mg · se ug · i ug\n' +
   '  va ug · vc mg · vd ug · ve mg · b1 mg · b2 mg · b3 mg · fol ug · b6 mg · b12 ug\n' +
-  '  chol mg · caf mg · tfa mg\n\n' +
+  '  chol mg · caf mg · tfa mg · alcohol g\n' +
+  'If a drink prints only "% alc/vol", alcohol per 100 mL is that percentage times 0.789.\n\n' +
   'A drink, gel or anything measured by volume is written "per 100mL" and its serving in mL — ' +
   'report unit "ml" and read the millilitres. A solid is "per 100g"; report unit "g". When the ' +
   'panel shows both a per-serve column and per-100, the serving size is the number of g or mL ' +
@@ -14399,9 +14820,13 @@ var PANEL_SYSTEM =
   'Vitamin D and B12 are in ug; an IU figure for vitamin D is IU divided by 40. Anything with ' +
   'no nutrient id — herbs, probiotics, amino acids, CoQ10 — comes back as an "other" row with ' +
   'its label and unit exactly as printed.\n\n' +
+  'If the panel runs out of the frame, or a printed row is there and you cannot read it, say so ' +
+  'before finishing: {"f":"missed","v":"top"} or "bottom", "left", "right" for the edge it runs ' +
+  'off, or "blur" for a row too soft, dark or shiny to read. Send nothing of the kind when you ' +
+  'read all of it.\n\n' +
   'Finish with {"f":"done"}.';
 
-/* Four frames over half a second, and the sharpest one is sent. A hand shakes,
+/* Four frames over half a second, and the sharpest one is the one looked at. A hand shakes,
    a phone hunts for focus, and one crisp frame beats four soft ones — the same
    reason the barcode decoder reads thirty-three rows and believes the one that
    resolves. Sharpness is the mean absolute difference between neighbouring
@@ -14431,14 +14856,15 @@ function captureSharpest(video, shots){
   return new Promise(function(resolve){
     (function grab(){
       var vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
-      /* 1280 across is plenty to read six-point type and keeps the upload to
-         a couple of hundred kilobytes. */
-      var scale = Math.min(1, 1280 / vw);
+      /* All of what the camera gives, up to 1920 across. It used to be cut to
+         1280, which was enough for the eight big rows and not for the vitamins
+         under them in type half the size. */
+      var scale = Math.min(1, 1920 / vw);
       full.width = Math.round(vw * scale); full.height = Math.round(vh * scale);
       full.getContext('2d').drawImage(video, 0, 0, full.width, full.height);
       sctx.drawImage(video, 0, 0, small.width, small.height);
       var score = frameSharpness(sctx, small.width, small.height);
-      if (score > bestScore){ bestScore = score; best = full.toDataURL('image/jpeg', 0.78); }
+      if (score > bestScore){ bestScore = score; best = full.toDataURL('image/jpeg', 0.82); }
       if (++taken >= shots) return resolve({data:best, score:bestScore});
       setTimeout(grab, 130);
     })();
@@ -14447,12 +14873,12 @@ function captureSharpest(video, shots){
 
 /* The fields a line can land in, and how to write it. */
 var PANEL_MACRO = {kj:'c-kj', protein:'c-p', fat:'c-f', sat:'c-sat',
-                   carbs:'c-c', sugars:'c-sug', fibre:'c-fib', sodium:'c-na'};
+                   carbs:'c-c', sugars:'c-sug', fibre:'c-fib', sodium:'c-na', alcohol:'c-alc'};
 
 var panelCtx = null;
 function panelSet(id, val){
   var e = el(id); if (!e) return;
-  e.value = g(val, 2);
+  e.value = fieldNum(val);
   /* A field that has just been filled says so for a moment, so you can watch
      it happen and see which ones it never managed. */
   e.classList.add('justread');
@@ -14494,7 +14920,7 @@ function panelLine(obj){
   }
   if (obj.f === 'serve_g'){
     var sg = +obj.v;
-    if (sg > 0){ c.serveG = sg; customServeG = sg; el('c-serveg').value = g(sg, 1); c.got++; }
+    if (sg > 0){ c.serveG = sg; customServeG = sg; el('c-serveg').value = fieldNum(sg); c.got++; }
     return;
   }
   if (obj.f === 'serves') return;                 /* read, not used yet */
@@ -14578,19 +15004,13 @@ function panelStatus(msg, busy){
   e.innerHTML = (busy ? '<span class="spin"></span> ' : '') + esc(msg || '');
 }
 
-function readPanel(dataUrl){
-  panelCtx = {got:0, serveG:0, micros:null, extra:null, liquid:false, form:'', done:false};
-  customOwnMicro = null; customOwnExtra = null;
-  customLiquid = false; customServeG = 0; customForm = ''; panelUnitLabels();
-  panelStatus('Reading the panel…', true);
-  /* From here the thing to press is Save; a retake is the fallback. */
-  el('c-scan').classList.add('ghost');
-  el('c-scan-lbl').textContent = 'Scan the panel again';
-  var b64 = dataUrl.split(',')[1] || '';
-
+/* One photograph to the model, and each row handed back as its line completes.
+   Resolves with why it stopped; rejects if it could not be asked. */
+function panelStream(dataUrl, onRow, signal){
+  var b64 = dataUrl.split(',')[1] || '', end = {};
   return sbEnsureToken().then(function(){
     return fetch(SB_URL + '/functions/v1/claude-proxy', {
-      method:'POST', headers:sbHeaders(true),
+      method:'POST', headers:sbHeaders(true), signal:signal,
       body: JSON.stringify({
         /* Generous, because thinking tokens come out of the same allowance
            and running out of room truncates the tail of the answer — which on
@@ -14601,7 +15021,7 @@ function readPanel(dataUrl){
         systemPrompt: PANEL_SYSTEM,
         userMsg: [
           {type:'image', source:{type:'base64', media_type:'image/jpeg', data:b64}},
-          {type:'text', text:'Read this Nutrition Information Panel.'}
+          {type:'text', text:'Read every printed row of the panel in this frame.'}
         ]
       })
     });
@@ -14619,9 +15039,9 @@ function readPanel(dataUrl){
       text = final ? '' : parts.pop();
       parts.forEach(function(l){
         l = l.trim(); if (!l || l.charAt(0) !== '{') return;
-        try { panelLine(JSON.parse(l)); } catch(e){}
+        var row; try { row = JSON.parse(l); } catch(e){ return; }
+        onRow(row);
       });
-      if (final && parts.length === 0) return;
     }
     function feed(chunk){
       buf += chunk;
@@ -14636,8 +15056,8 @@ function readPanel(dataUrl){
           /* Why it stopped, so a truncated answer reports itself instead of
              looking like a panel with fewer rows on it. */
           if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason)
-            panelCtx.stop = ev.delta.stop_reason;
-          if (ev.type === 'error') panelCtx.err = (ev.error && ev.error.message) || 'stream error';
+            end.stop = ev.delta.stop_reason;
+          if (ev.type === 'error') end.err = (ev.error && ev.error.message) || 'stream error';
         });
       });
     }
@@ -14647,30 +15067,314 @@ function readPanel(dataUrl){
           feed(dec.decode());                     /* whatever is left in the decoder */
           if (buf){ feed('\n\n'); }               /* and in the frame buffer */
           drain(true);                            /* and the unterminated last line */
-          return;
+          if (end.err) throw new Error(end.err);
+          return end;
         }
         feed(dec.decode(r.value, {stream:true}));
         drain(false);
-        panelStatus(panelCtx.got ? panelCtx.got + ' field' + (panelCtx.got === 1 ? '' : 's') +
-          ' read…' : 'Reading the panel…', true);
         return pump();
       });
     }
     return pump();
+  });
+}
+
+/* ------------------------------- the sweep --------------------------------
+   One photograph has one chance. It is sharp in the middle and soft at the
+   edges, or there is glare across the vitamins, and whatever it missed stayed
+   missed: the eight big rows came back and the small type under them did not.
+
+   So the camera stays open and keeps looking. Every read is independent — the
+   model is never told what an earlier one said, because a reader shown an
+   answer tends to agree with it — and the reads are put to a vote, row by row.
+   A row one frame missed is filled by the next. A digit one frame got wrong is
+   outvoted. It stops when two reads agree on everything and nothing new is
+   turning up, or at SWEEP_MAX, because each look costs a few cents.
+   ------------------------------------------------------------------------- */
+var SWEEP_MAX = 6;                // photographs in one sweep, at most
+var SWEEP_AT_ONCE = 2;            // reads in the air together
+var SWEEP_GAP = 1200;             // ms between photographs, so the phone has moved
+var SWEEP_WAIT = 2500;            // ms to hold out for a frame as sharp as the best so far
+var SWEEP_TIMEOUT = 45000;
+/* What every panel must carry. A sweep is not finished without them. */
+var PANEL_MUST = [['kj','Energy','kJ'], ['protein','Protein','g'], ['fat','Fat','g'],
+                  ['sat','Saturated','g'], ['carbs','Carbs','g'], ['sugars','Sugars','g'],
+                  ['sodium','Sodium','mg']];
+var PANEL_EDGE = {top:'The top is cut off. Move up.', bottom:'It carries on below. Move down.',
+                  left:'The left is cut off. Move left.', right:'The right is cut off. Move right.',
+                  blur:'Some rows are too soft to read. Get closer, or tilt it out of the glare.'};
+var sweep = null;
+
+function newSweep(){
+  return {reads:[], sent:0, flying:0, done:0, failed:0, still:0, sig:'', best:0,
+          edge:'', aborts:[], over:false, at:0};
+}
+/* Closed, switched away from or finished: whatever is still in the air is
+   dropped rather than allowed to land in the next food. */
+function dropSweep(){
+  var sw = sweep; sweep = null;
+  if (sw){
+    sw.over = true;
+    sw.aborts.forEach(function(a){ a.abort(); });
+  }
+  var box = el('scan-rows');
+  if (box){ box.hidden = true; box.innerHTML = ''; }
+}
+
+function rowKey(o){
+  if (o.f !== 'other') return o.f;
+  var lab = String(o.label || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return lab ? 'other:' + lab : '';
+}
+/* Two readings of one row are the same figure if they differ by rounding. A
+   figure worked up from a small serve carries that serve's rounding with it. */
+function sameFigure(a, b){
+  if (a.v === b.v) return true;
+  if (typeof a.v !== 'number' || typeof b.v !== 'number') return false;
+  var tol = a.direct && b.direct ? 0.002 : 0.04;
+  return Math.abs(a.v - b.v) <= tol * Math.max(Math.abs(a.v), Math.abs(b.v));
+}
+function finite(x){ return x != null && x !== '' && isFinite(+x) && +x >= 0; }
+
+/* Every row anyone has seen, with the reading that has the most behind it.
+   {key: {obj, v, votes, seen, split}} — `split` when another reading has as
+   many, which is a row nobody should call settled. */
+function sweepMerge(reads){
+  var by = {};
+  reads.forEach(function(rd){
+    var mine = {};                                /* one vote a read; its last word counts */
+    rd.rows.forEach(function(o){
+      var k = o && typeof o.f === 'string' ? rowKey(o) : '';
+      if (k && k !== 'done' && k !== 'missed' && k !== 'serves') mine[k] = o;
+    });
+    Object.keys(mine).forEach(function(k){
+      (by[k] = by[k] || []).push({o:mine[k], score:rd.score});
+    });
+  });
+  var out = {}, HEAD = {name:1, unit:1, form:1, serve_g:1};
+  function decide(k, votes){
+    var groups = [];
+    votes.forEach(function(x){
+      for (var i = 0; i < groups.length; i++) if (sameFigure(groups[i][0], x)){ groups[i].push(x); return; }
+      groups.push([x]);
+    });
+    /* Most votes first; level, then the sharpest photograph. */
+    groups.forEach(function(gr){
+      gr.sort(function(a, b){ return (b.direct - a.direct) || (b.score - a.score); });
+      gr.top = Math.max.apply(null, gr.map(function(x){ return x.score; }));
+    });
+    groups.sort(function(a, b){ return (b.length - a.length) || (b.top - a.top); });
+    var w = groups[0];
+    out[k] = {obj:w[0].o, v:w[0].v, votes:w.length, seen:votes.length, groups:groups,
+              split:!!groups[1] && groups[1].length === w.length};
+  }
+  Object.keys(HEAD).forEach(function(k){
+    var votes = (by[k] || []).map(function(x){
+      var v = k === 'serve_g' ? (+x.o.v > 0 ? +x.o.v : null)
+                              : String(x.o.v == null ? '' : x.o.v).trim().toLowerCase() || null;
+      return {o:x.o, score:x.score, v:v, direct:1};
+    }).filter(function(x){ return x.v !== null; });
+    if (votes.length) decide(k, votes);
+  });
+  /* The serve size may be on a different part of the pack, and so in a
+     different photograph, from the rows that need it. */
+  var sg = out.serve_g ? out.serve_g.v : 0, unit = out.form && out.form.v !== 'ml';
+  Object.keys(by).forEach(function(k){
+    if (HEAD[k]) return;
+    var votes = by[k].map(function(x){
+      var o = x.o, v = null, direct = 1;
+      if (unit && finite(o.serve)) v = +o.serve;
+      else if (finite(o.p100)) v = +o.p100;
+      else if (finite(o.serve) && sg > 0){ v = +o.serve * 100 / sg; direct = 0; }
+      return {o:o, score:x.score, v:v, direct:direct};
+    }).filter(function(x){ return x.v !== null; });
+    if (votes.length) decide(k, votes);
+  });
+  if (!unit) settleByEnergy(out);
+  return out;
+}
+/* Two reads, two answers, one of them a 3 taken for an 8. The panel carries its
+   own check: energy has to equal the macros. Where rows are tied, take the
+   combination that comes closest to adding up. */
+function settleByEnergy(m){
+  var map = {kj:'kj', protein:'p', fat:'f', carbs:'c', fibre:'fib', alcohol:'alc'};
+  if (!m.kj || !m.protein || !m.fat || !m.carbs) return;
+  var tied = Object.keys(map).filter(function(k){ return m[k] && m[k].split; });
+  if (!tied.length) return;
+  var best = null, bestGap = Infinity;
+  (function go(i, pick){
+    if (i === tied.length){
+      var f = {};
+      Object.keys(map).forEach(function(k){ if (m[k]) f[map[k]] = pick[k] ? pick[k][0].v : m[k].v; });
+      var gap = Math.abs(macroKj(f) - f.kj);
+      if (gap < bestGap){ bestGap = gap; best = pick; }
+      return;
+    }
+    var k = tied[i], most = m[k].groups[0].length;
+    m[k].groups.filter(function(gr){ return gr.length === most; }).slice(0, 3).forEach(function(gr){
+      var next = {}; for (var q in pick) next[q] = pick[q];
+      next[k] = gr; go(i + 1, next);
+    });
+  })(0, {});
+  tied.forEach(function(k){ m[k].v = best[k][0].v; m[k].obj = best[k][0].o; });
+}
+/* A panel with only a per-serve column says nothing per 100 until the size of
+   the serve turns up. */
+function needsServe(sw, m){
+  return !m.serve_g && !m.form && sw.reads.some(function(rd){
+    return rd.rows.some(function(o){ return o && !finite(o.p100) && finite(o.serve) && !m[rowKey(o)]; });
+  });
+}
+function sweepRows(m){
+  return Object.keys(m).filter(function(k){ return ['name','unit','form','serve_g'].indexOf(k) < 0; });
+}
+/* Nothing left to look for: every compulsory row is in, every row has two reads
+   behind it, the energy adds up and the last look changed nothing. */
+function sweepSettled(sw, m){
+  if (sw.done < 2 || !sw.still || sw.edge || needsServe(sw, m)) return false;
+  var rows = sweepRows(m);
+  if (!rows.length) return false;
+  if (!m.form && PANEL_MUST.some(function(r){ return !m[r[0]]; })) return false;
+  if (rows.some(function(k){ return m[k].votes < 2 || m[k].split; })) return false;
+  return m.form ? true : !sweepGap(m);
+}
+function sweepGap(m){
+  function v(k){ return m[k] ? m[k].v : 0; }
+  if (!m.kj || !m.protein || !m.fat || !m.carbs) return false;
+  var extra = Object.keys(m).filter(function(k){ return k.indexOf('other:') === 0; })
+    .map(function(k){ return {label:m[k].obj.label, v:m[k].v}; });
+  return energyCheck({kj:v('kj'), p:v('protein'), f:v('fat'), c:v('carbs'), fib:v('fibre'),
+                      alc:v('alcohol')}, extra).bad;
+}
+
+function renderSweep(){
+  var sw = sweep; if (!sw) return;
+  var m = sweepMerge(sw.reads), got = sweepRows(m), box = el('scan-rows');
+  function chip(name, x, u){
+    if (!x) return '<span class="chip" style="opacity:.55">' + name + ' <b>…</b></span>';
+    var sure = x.votes > 1 && !x.split;
+    return '<span class="chip"' + (sure ? '' : ' style="border-style:dashed"') + '>' + esc(name) + ' <b>' +
+      g(x.v, 2) + (u ? ' ' + esc(u) : '') + (sure ? ' ✓' : '') + '</b></span>';
+  }
+  var must = PANEL_MUST.map(function(r){
+    if (m.form && !m[r[0]]) return '';         /* a supplement prints none of these */
+    var x = m[r[0]];
+    if (r[0] === 'kj' && x && isKcal()) x = {v:x.v / KJ_PER_KCAL, votes:x.votes, split:x.split};
+    return chip(r[1], x, r[0] === 'kj' ? unitName() : r[2]);
+  });
+  var rest = got.filter(function(k){ return !PANEL_MUST.some(function(r){ return r[0] === k; }); })
+    .map(function(k){
+      if (k === 'fibre' || k === 'alcohol') return chip(k === 'fibre' ? 'Fibre' : 'Alcohol', m[k], 'g');
+      if (k.indexOf('other:') === 0) return chip(String(m[k].obj.label).slice(0, 40), m[k], String(m[k].obj.u || '').slice(0, 6));
+      var r = NRV[k] || EXTRA_MICROS[k];
+      return MICRO_KEYS.indexOf(k) < 0 ? '' : chip(r ? r.n : k, m[k], r ? r.u : MICRO_UNIT[k]);
+    });
+  box.hidden = false;
+  box.innerHTML = must.concat(rest).join('');
+  el('scan-panel-lbl').textContent = got.length ? 'Use these ' + got.length + ' rows' : 'Stop';
+  scanNote(sw.edge ? PANEL_EDGE[sw.edge]
+    : needsServe(sw, m) ? 'This one is per serve only. Find the serve size on the pack.'
+    : !got.length ? 'Reading. Keep the panel in view and move slowly.'
+    : sw.sent >= SWEEP_MAX ? 'Finishing the last look…'
+    : 'Keep going over the small print. Dashed rows have been read once.');
+}
+
+function startSweep(){
+  var video = el('scan-video'), sw = sweep = newSweep();
+  renderSweep();
+  function live(){ return sweep === sw && !sw.over && !!scan; }
+  function snap(since){
+    if (!live() || sw.sent >= SWEEP_MAX) return;
+    if (sw.flying >= SWEEP_AT_ONCE){ setTimeout(function(){ snap(since); }, 150); return; }
+    captureSharpest(video).then(function(shot){
+      if (!live()) return;
+      /* A smear costs as much to read as a sharp one. Wait for better, a while. */
+      if (!shot.data || (shot.score < sw.best * 0.6 && Date.now() - since < SWEEP_WAIT)){
+        if (!shot.data && Date.now() - since > SWEEP_WAIT * 2){ sw.failed++; return finishSweep(sw); }
+        setTimeout(function(){ snap(since); }, 60);
+        return;
+      }
+      sw.best = Math.max(sw.best, shot.score);
+      sweepRead(sw, shot);
+      setTimeout(function(){ snap(Date.now()); }, SWEEP_GAP);
+    });
+  }
+  snap(Date.now());
+}
+/* One look. Its rows count from the moment each arrives, so the list fills
+   while the answer is still coming. */
+function sweepRead(sw, shot){
+  var rd = {rows:[], score:shot.score}, edge = '';
+  var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = setTimeout(function(){ if (ctl) ctl.abort(); }, SWEEP_TIMEOUT);
+  if (ctl) sw.aborts.push(ctl);
+  sw.reads.push(rd); sw.sent++; sw.flying++;
+  return panelStream(shot.data, function(row){
+    if (sw.over || !row) return;
+    if (row.f === 'missed'){ edge = PANEL_EDGE[row.v] ? row.v : 'blur'; return; }
+    rd.rows.push(row);
+    renderSweep();
+  }, ctl ? ctl.signal : undefined).then(function(end){
+    if (end.stop === 'max_tokens') sw.cut = true;
+    sw.done++;
+    sw.edge = edge;
+  }, function(err){
+    sw.failed++;
+    if (/Not signed in/.test(String(err))) sw.signedOut = true;
   }).then(function(){
-    var n = panelCtx.got;
-    if (panelCtx.err) throw new Error(panelCtx.err);
-    panelStatus(n
-      ? n + ' field' + (n === 1 ? '' : 's') + ' read off the panel' +
-        (panelCtx.stop === 'max_tokens'
-          ? ', and it ran out of room before finishing — the last rows are missing.'
-          : '. Check them against the pack before saving — a photograph is not a database.')
-      : 'Nothing readable in that shot. Try again with the panel filling the frame.', false);
-  }).catch(function(err){
-    panelStatus(/Not signed in/.test(String(err))
+    clearTimeout(timer);
+    sw.flying--;
+    if (sw.over) return;
+    var m = sweepMerge(sw.reads);
+    var sig = Object.keys(m).sort().map(function(k){ return k + '=' + m[k].v; }).join('|');
+    sw.still = sig && sig === sw.sig ? sw.still + 1 : 0;
+    sw.sig = sig;
+    /* Two failures and nothing read is a connection, not a bad photograph. */
+    if (sweepSettled(sw, m) || sw.signedOut || (sw.failed >= 2 && !sw.done) ||
+        (sw.sent >= SWEEP_MAX && !sw.flying)) return finishSweep(sw);
+    renderSweep();
+  });
+}
+
+/* Whatever the reads agreed on goes to the form, in the order a panel prints
+   it, through the same door a single row always used. */
+function finishSweep(sw){
+  if (sw.over) return;
+  var m = sweepMerge(sw.reads), got = sweepRows(m);
+  if (!got.length && !sw.failed){
+    setScanMode('panel');
+    scanNote(needsServe(sw, m)
+      ? 'It read a per-serve column but never found the serve size. Try again with that in view.'
+      : 'Nothing readable yet. Get closer, keep the light off it, and try again.');
+    return;
+  }
+  sw.over = true;
+  typeNewFood();                                   /* closes the camera, and the sweep with it */
+  panelCtx = {got:0, serveG:0, micros:null, extra:null, liquid:false, form:'', done:false};
+  /* From here the thing to press is Save; another go is the fallback. */
+  el('c-scan').classList.add('ghost');
+  el('c-scan-lbl').textContent = 'Scan the panel again';
+  if (!got.length){
+    panelStatus(sw.signedOut
       ? 'Reading a panel needs you signed in — it goes through your own account.'
       : 'That did not come back. Type the panel instead.', false);
-  });
+    return;
+  }
+  var order = ['name','unit','form','serve_g'].concat(Object.keys(PANEL_MACRO), MICRO_KEYS);
+  order.concat(got.filter(function(k){ return order.indexOf(k) < 0; }))
+    .forEach(function(k){ if (m[k]) panelLine(m[k].obj); });
+  var lone = got.filter(function(k){ return m[k].votes < 2 || m[k].split; }).map(function(k){
+    var mac = PANEL_MACRO[k], r = NRV[k] || EXTRA_MICROS[k];
+    return mac ? rowNames([mac.slice(2)]) : r ? r.n.toLowerCase()
+      : k.indexOf('other:') === 0 ? String(m[k].obj.label).toLowerCase() : '';
+  }).filter(Boolean);
+  var n = panelCtx.got, looks = Math.max(sw.done, 1);
+  panelStatus(n + ' field' + (n === 1 ? '' : 's') + ' read off the panel in ' + looks +
+    ' look' + (looks === 1 ? '' : 's') +
+    (sw.cut ? ', and one ran out of room before finishing. ' : '. ') +
+    'Check them against the pack before saving.' +
+    (lone.length ? ' Not confirmed by a second look: ' + lone.join(', ') + '.' : ''), false);
+  renderFormCheck();
 }
 
 /* ------------------------ Open Food Facts lookup --------------------------
@@ -14736,6 +15440,7 @@ function offMicros(n){
 /* Their nutriment keys mirror the CSV export, including sodium in grams. */
 function offToFood(p, i){
   var n = p.nutriments || {};
+  function has(k){ return n[k + '_100g'] != null && n[k + '_100g'] !== ''; }
   var kj = offNum(n['energy-kj_100g']);
   if (!kj) kj = offNum(n['energy-kcal_100g']) * KJ_PER_KCAL;
   if (!kj && String(n['energy_unit'] || '').toLowerCase() === 'kcal') kj = offNum(n['energy_100g']) * KJ_PER_KCAL;
@@ -14761,6 +15466,15 @@ function offToFood(p, i){
   var mic = offMicros(n);
   if (mic) f.m = mic;
   if (!f.kj && !f.p && !f.f && !f.c) return null;
+  /* What the entry leaves out is kept as left out. Nought sodium in a bottle of
+     soy sauce is a gap somebody did not fill, not a measurement. */
+  var src = {p:'proteins', f:'fat', sat:'saturated-fat', c:'carbohydrates', sug:'sugars', fib:'fiber'};
+  var nil = missingRows(function(k){
+    if (k === 'kj') return f.kj > 0 || has('energy-kj') || has('energy-kcal') || has('energy');
+    if (k === 'na') return has('sodium') || has('salt');
+    return has(src[k]);
+  });
+  if (nil.length) f.nil = nil;
   return f;
 }
 
@@ -15016,7 +15730,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-95';
+var APP_VERSION = '2026.12.28-96';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16045,6 +16759,18 @@ function bind(){
     switchView('recipes');
     toast('“' + nm + '” saved.');
   });
+  el('ov-week').addEventListener('click', function(){ setSub('today', 'week'); });
+  el('week-pane').addEventListener('click', function(ev){
+    var m = ev.target.closest('[data-week-move]'), d = ev.target.closest('[data-week-day]');
+    if (m){
+      var at = m.dataset.weekMove.split(':');
+      moveDay(+at[0], +at[1] * (isKcal() ? 100 * KJ_PER_KCAL : 500));
+    }
+    else if (d){ DAY = d.dataset.weekDay; renderAll(); setSub('today', 'overview'); }
+    else if (ev.target.closest('#week-spread')) spreadWeek();
+    else if (ev.target.closest('#week-repeat')) repeatWeek(!(S.profile.week && S.profile.week.every));
+    else if (ev.target.closest('#week-even')) resetWeek();
+  });
   el('acct-card').addEventListener('click', function(){ renderDataSheet(); sheet('sh-data'); });
   el('weigh-card').addEventListener('click', function(){ switchView('trends');
     setTimeout(function(){ var w = el('wl-kg'); if (w){ w.scrollIntoView({block:'center'}); w.focus(); } }, 120); });
@@ -16064,7 +16790,7 @@ function bind(){
        everything still in it, because a half-typed panel must not be the price
        of going to look something up. */
     var draft = {};
-    ['c-name','c-code','c-kj','c-p','c-f','c-sat','c-c','c-sug','c-fib','c-na']
+    ['c-name','c-code'].concat(FORM_IDS)
       .forEach(function(id){ draft[id] = el(id).value; });
     var basis = el('c-basis').querySelector('[aria-pressed="true"]').dataset.basis;
     var serveg = el('c-serveg').value;
@@ -16075,6 +16801,7 @@ function bind(){
       el('c-serve-wrap').hidden = basis !== 'serve';
       el('c-serveg').value = serveg;
       renderCustomMicro();
+      renderFormCheck();
     };
     openSearch('snack', function(f){
       customMicro = f.key ? {key:f.key, name:f.name} : null;
@@ -16086,15 +16813,8 @@ function bind(){
     if (!signedIn()){ renderDataSheet(); sheet('sh-data'); return; }
     var video = el('scan-video');
     if (!scan || video.readyState < 2){ toast(scanErr || 'Let the camera start first.'); return; }
-    var seq = ++scanSeq;
-    el('scan-panel').disabled = true;
-    scanNote('Hold still…');
-    captureSharpest(video).then(function(shot){
-      if (seq !== scanSeq) return;             /* closed or switched meanwhile */
-      typeNewFood();
-      if (!shot.data){ panelStatus('The camera gave nothing back.', false); return; }
-      readPanel(shot.data);
-    });
+    if (sweep){ finishSweep(sweep); return; }
+    startSweep();
   });
   el('scan-torch').addEventListener('click', toggleTorch);
   el('btn-newfood').addEventListener('click', function(){ newFoodMeal = null; openScan('panel'); });
@@ -16121,22 +16841,34 @@ function bind(){
       x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
     });
     el('c-serve-wrap').hidden = b.dataset.basis !== 'serve';
+    renderFormCheck();
+  });
+  el('sh-custom').addEventListener('input', renderFormCheck);
+  el('c-check').addEventListener('click', function(ev){
+    if (!ev.target.closest('#c-use-macros')) return;
+    var v = readForm(), kj = macroKj(v) / v.k;
+    el('c-kj').value = fieldNum(isKcal() ? kj / KJ_PER_KCAL : kj);
+    renderFormCheck();
   });
   el('c-save').addEventListener('click', function(){
     var name = el('c-name').value.trim();
     if (!name){ toast('Give it a name first.'); return; }
-    var perServe = el('c-basis').querySelector('[aria-pressed="true"]').dataset.basis === 'serve';
-    var sg = +el('c-serveg').value || 100;
-    var k = perServe ? 100 / sg : 1;
-    function v(id){ return Math.max(+el(id).value || 0, 0) * k; }
-    var kjIn = v('c-kj') * (isKcal() ? KJ_PER_KCAL : 1);
+    var v = readForm(), perServe = v.perServe, sg = v.sg;
+    /* Held once, not refused. Some packs really are wrong, and it is your food. */
+    if (formFault(v) && formHeld !== formSig(v)){
+      formHeld = formSig(v);
+      renderFormCheck();
+      el('c-check').scrollIntoView({block:'center'});
+      return;
+    }
+    formHeld = '';
     invalidateFoods();
     var liquid = !!customLiquid;
     var food = {name:name, cat:'Your foods', liquid:liquid,
       code:(el('c-code').value || '').replace(/\D/g, '') || null,
-      kj:kjIn, p:v('c-p'), f:v('c-f'), sat:v('c-sat'), c:v('c-c'),
-      sug:v('c-sug'), fib:v('c-fib'), na:v('c-na'), alc:0,
       microFrom: customMicro || null};
+    FORM_ROWS.forEach(function(r){ food[r[0]] = v[r[0]]; });
+    if (v.nil.length) food.nil = v.nil;
     /* A serving size — read off the panel, or typed on the per-serve basis —
        becomes the first, default portion, so a single-serve gel or drink logs
        as one tap of "serve" instead of a fraction of 100. The unit follows
@@ -16165,6 +16897,7 @@ function bind(){
     var editing = customIdx !== null && S.custom[customIdx];
     if (editing){
       food.id = S.custom[customIdx].id;
+      if (S.custom[customIdx].name !== name) renameFood(S.custom[customIdx].name, name);
       S.custom[customIdx] = food;
     } else {
       food.id = 'c' + S.custom.length;
@@ -16173,7 +16906,7 @@ function bind(){
     customIdx = null; customMicro = null; customOwnMicro = null; customOwnExtra = null;
     customLiquid = false; customServeG = 0; customForm = '';
     save();
-    ['c-name','c-code','c-kj','c-p','c-f','c-sat','c-c','c-sug','c-fib','c-na'].forEach(function(i){ el(i).value = ''; });
+    ['c-name','c-code'].concat(FORM_IDS).forEach(function(i){ el(i).value = ''; });
     el('c-hint').innerHTML = '';
     renderFoodView(); renderCats(); closeSheet();
     toast('“' + name + '” ' + (editing ? 'updated.' : 'saved.'));

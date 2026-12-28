@@ -68,7 +68,7 @@ app('every tab and sub-tab renders from that state', async ({ open }) => {
     });
     return seen;
   });
-  assert.equal(visited.length, 14, 'three under Today, three under Train, Recipes, three under Progress, four under Me');
+  assert.equal(visited.length, 15, 'four under Today, three under Train, Recipes, three under Progress, four under Me');
 });
 
 app('a relaunch reads back what was saved', async ({ open }) => {

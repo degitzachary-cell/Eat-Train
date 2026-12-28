@@ -7,7 +7,7 @@ built on **AUSNUT 2023** and the **Australian Food Composition Database, Release
 The app itself needs nothing: open `index.html` and it works, with no account and no
 signal, and keeps working that way indefinitely. Three things are layered on top for
 anyone who wants them, and each degrades to nothing when it is absent — **sync** to a
-Supabase project when you sign in, a **label reader** that sends one photograph to a
+Supabase project when you sign in, a **label reader** that sends up to six photographs to a
 model on an explicit tap, and a **branded-product lookup** against Open Food Facts.
 
 | | |
@@ -101,7 +101,7 @@ alone, because a diary is meant to scroll.
   when one is due and a weigh-in prompt until you have. *Overview* is the day at a
   glance: macros, water, meals, training. *Log* is where you enter them. *Nutrition* is
   macros in full, then vitamins and minerals, with a badge on the tab counting how many
-  are short.
+  are short. *Week* is the [week planner](#the-week-planner).
 - **Train** — one card, one session: Run, Lift or Other, with the sets underneath.
   *Session*, *Steps*, and the day's *Log*.
 - **Recipes** — what to cook, opening on what fits what is left of today.
@@ -522,15 +522,27 @@ crossing the frame won. The barcode is usually printed beside the panel, so that
 interrupted the read with a lookup nobody asked for. Now the camera does one job at a
 time and you choose which.
 
-**Four frames, and the sharpest one is sent.** A hand shakes and a phone hunts for focus;
-one crisp frame beats four soft ones — the same reasoning as the barcode decoder reading
-thirty-three rows and believing the one that resolves. Sharpness is the mean absolute
-difference between neighbouring pixels, measured on a 160×120 copy: a blurred edge is a
-ramp, and a ramp has small differences.
+**It reads as you sweep, and corrects itself.** One photograph used to be the whole read,
+and the rows it missed were the small ones under sodium. Now you move the phone over the
+panel and it takes up to six photographs (`SWEEP_MAX`), two in flight at once. Each is read
+on its own, with no sight of what the others found, so two reads that agree are evidence.
+`sweepMerge()` takes a vote per row; a tie goes to the sharper frame. Rows show under the
+camera as they arrive, dashed until a second look agrees. If the energy does not match the
+macros, the reads that make it match are preferred.
+
+It stops by itself when a look adds nothing new and every row has been seen twice, or
+after six. **Use these rows** stops it sooner. A look can report that the
+panel runs out of frame, and the sheet then says which way to move. Rows only one look saw
+are still kept, and named under the form as not confirmed.
+
+Each photograph is the sharpest of a few frames, up to 1920 pixels wide. Sharpness is the
+mean absolute difference between neighbouring pixels on a 160×120 copy: a blurred edge is a
+ramp, and a ramp has small differences. More photographs cost more: up to six times a
+single read, on the account's own key.
 
 **The answer arrives a field at a time.** The model replies in JSON Lines — one complete
 object per line, one line per row of the panel — and the response is streamed, so each
-line lands in its field as it completes and the field flashes to say so. Partial numbers
+line shows under the camera as it completes. Partial numbers
 cannot be written, because a line is only acted on once it is terminated. It also shows
 you which rows it never managed, which a single blob arriving at the end does not.
 
@@ -568,8 +580,23 @@ that declares calcium and nothing else has told the truth about calcium and said
 about the other twenty-six. The panel keeps calcium; an analysed FSANZ food you point it
 at fills the rest; and the two are labelled differently wherever they show.
 
+### Checking a food before it is saved
+
+Scanned, typed or looked up by barcode, a new food is checked against its own macros at the
+Food Standards Code factors. If the stated energy is out by more than a tenth and 80 kJ, the
+form says so and Save is held once; the second press saves it anyway. **Use … from the macros**
+replaces the energy with the worked-out figure. Polyols are allowed for, and alcohol has its
+own field at 29 kJ/g.
+
+A row nobody listed is left blank and saved as not listed (`nil` on the food). It counts as
+zero in totals, and the food says *not listed*. It used to be saved as a real 0.
+
+Number fields hold plain digits. `1,700` with a comma is refused by a number input, which
+silently emptied it, so every scanned figure of 1,000 or more was lost. That was mostly
+sodium and energy.
+
 The model is `claude-opus-5`, named in the page as `PANEL_MODEL` and sent with every
-request, so it does not depend on the function's own default. The reply is capped at
+request, so it does not depend on the function's own default. Each reply is capped at
 8,000 tokens with effort set low.
 
 The function is JWT-gated, so this needs you signed in. Signed out, the button reads
@@ -956,10 +983,17 @@ the rate your goal implies and moves the target by the difference, priced at 32,
 per kilogram of body mass. Changes are capped at 8%, floored at resting rate, and each
 one is kept with the rate and coverage that produced it.
 
-It refuses to adjust on a week you did not log. Below 70% coverage — five of seven days
-— it says so and changes nothing, because fitting a target to a half-recorded week is
-fitting the gaps. Logged days are **only a gate**: the adjustment itself is computed from
-weigh-ins alone, so a skipped day never enters the arithmetic as a day of eating nothing.
+It refuses to adjust on a week you did not log. Below 70% coverage, five of the last seven
+full days, it says so and changes nothing. Today is never counted, because it is not over,
+and a day with less than half your resting rate logged is treated as not logged.
+
+**What you ate is allowed for.** The check-in works out the rest-day burn from the last
+three weeks: intake, less training, less what the weight trend accounts for. The new target
+is that burn plus the rate your goal asks for. It used to look at weigh-ins alone, so
+someone eating 600 Cal over target and not losing had their target cut, when the target was
+never the problem. In simulation (200 runs of 26 weeks) the typical error in the rest-day
+burn fell from 228 to 71 Cal.
+
 It also needs a trend to read, which is two or more weigh-ins spread over at least five
 days. *Not this week* skips a check-in without moving anything.
 
@@ -986,7 +1020,8 @@ above and +0.25%. The coach keeps its last 26 adjustments.
 A scale reading is body mass plus water, gut contents and yesterday. Every calculation
 — resting rate, macro targets, run and step energy — runs on an exponentially weighted
 average with a ten-day half-life rather than the last reading, so a dehydrated
-post-run weigh-in does not rewrite the day. The half-life is expressed in days, so a
+post-run weigh-in does not rewrite the day. A reading more than 4% from the median of its
+neighbours is left out as a typo or someone else's feet, and the history says so. The half-life is expressed in days, so a
 gap between weigh-ins is weighted correctly instead of counting as a single step.
 
 ### Fuel around training
@@ -997,6 +1032,18 @@ add the other half: rest days give some back so session days get more, with the 
 normalised to a mean of one so the week lands where it started. On a runner's week,
 Moderate moves a rest day from 304 to 181 g of carbs and a long-run day from 679 to
 887 g.
+
+### The week planner
+
+**Today → Week** shows the week, Monday to Sunday, as one budget: what is left, and what
+that comes to a day. Plus and minus move a day by 100 Cal and take the difference from the
+other days still to come, so the week's total holds. No day goes more than a fifth below its
+plain target, or below resting rate. Past days are fixed.
+
+Go over early in the week and it offers to spread the difference across what is left. It
+only does that when asked. **Repeat every week** uses the same shape every week. Training is still added
+to the day you do it. The plan is in `profile.week`, so it syncs with the rest of the
+profile, and past weeks keep the plan they had.
 
 ## The coach report
 
@@ -1291,9 +1338,16 @@ training, which is what stops workouts being counted twice.
 **Training.** `(MET − 1) × 3.5 × kg / 200 × minutes`, in kcal, converted to kJ. The
 `− 1` removes the resting cost of that hour, which your baseline already covers.
 
+**Food energy.** Macro targets use the Food Standards Code factors that Australian panels
+are worked out with: protein and carbohydrate 17 kJ/g, fat 37, fibre 8, alcohol 29. The
+carbohydrate target leaves room for your fibre target, so hitting your macros hits your
+energy.
+
 **Measured expenditure.** Once you have about ten logged days and three weigh-ins
 spread over ten days, the app stops predicting and starts measuring: average intake,
-adjusted by the least-squares trend in your weight at 32,200 kJ per kg of body mass.
+adjusted by the least-squares trend in your weight at 32,200 kJ per kg of body mass. Today
+and half-logged days are left out. The training taken off it to give a rest-day figure is
+the average over the same days.
 This beats every equation, and you can switch your targets over to it.
 
 **Bone density and body water** are tracked and charted, never computed with. Bone
@@ -1458,7 +1512,7 @@ device except what you send deliberately: a product search, on a tap.
 | | sent | to | when |
 |---|---|---|---|
 | Sync | your diary, weigh-ins, foods, recipes and profile | Supabase | signed in — four seconds after any change, and at launch |
-| Label reader | one photograph | Supabase, then Anthropic | each time you tap to read a panel; needs a sign-in |
+| Label reader | up to six photographs | Supabase, then Anthropic | each time you tap to read a panel; needs a sign-in |
 | Product lookup | the search text or barcode, nothing else | Open Food Facts, or the proxy | each time you tap the lookup |
 | Reminders | this device's push address, time zone and reminder times | Supabase, which sends through Apple, Google, Mozilla or Microsoft | when you turn them on or change them, and at launch while they are on |
 | Fonts | an ordinary font request | Google Fonts | at load, until the device holds a copy |
@@ -1703,7 +1757,7 @@ JSON object:
 
 | | |
 |---|---|
-| `profile` | `sex`, `age`, `ht`, `wt`, `bf`, `smm`, `smmUnit`, `bone`, `water`, `cadence`, `neat`, `goal`, `formula`, `periodise`, `useMeasured`, `ppk` and `fpk` (protein and fat per kg), `unit`, `onboarded` |
+| `profile` | `sex`, `age`, `ht`, `wt`, `bf`, `smm`, `smmUnit`, `bone`, `water`, `cadence`, `neat`, `goal`, `formula`, `periodise`, `useMeasured`, `ppk` and `fpk` (protein and fat per kg), `unit`, `onboarded`, `week` (`{plans: {monday: seven shifts in kJ}, every}`) |
 | `days` | keyed by ISO date → `meals` (`breakfast`, `lunch`, `dinner`, `snack`, each a list of entries), `water`, `workouts`, `steps` |
 | `weights` | list of `{d, kg, bf, smm, smmUnit, bone, water}` |
 | `custom` | your foods |
@@ -1808,7 +1862,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and eighty-three tests in seventeen files, about half a minute. On a machine that
+Two hundred and eighteen tests in eighteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1822,18 +1876,19 @@ passed.
 | File | Tests | Covers |
 |---|---|---|
 | `startup.test.mjs` | 8 | First launch; launching over a state with history; every tab and sub-tab drawing; a relaunch; the recipe-id migration; a missing shipped recipe being put back; charts not creating days; the storage keys. |
-| `sync.test.mjs` | 24 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device — whether setup came before or after — recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
-| `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
+| `sync.test.mjs` | 25 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device — whether setup came before or after — recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
+| `coach.test.mjs` | 17 | The target arithmetic, macros, what you ate being allowed for, half-logged days, odd weigh-ins, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 20 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
 | `sessions.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `training.test.mjs` | 3 | The session form: the last pace offered again, and the last recorded distance, time and elevation not. |
 | `midnight.test.mjs` | 3 | The app left open past midnight: today moving on, a past day staying put, and a sheet that points at an entry holding the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
-| `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
+| `week.test.mjs` | 10 | The week planner: moving a day, the floors, spreading an overshoot, repeating, and past weeks keeping their plan. |
+| `label.test.mjs` | 19 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one, and several looks being merged. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
 | `coaching.test.mjs` | 8 | Choosing a coach in setup and under Me, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
-| `newfood.test.mjs` | 10 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, and late answers after closing. |
+| `newfood.test.mjs` | 21 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, late answers after closing, the sweep, and the check against the macros. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 | `update.test.mjs` | 8 | Opening with the site unreachable, a new build being offered and taken, a broken build being replaced, and bad responses never replacing the held copy. Runs against a small local web server, because a service worker needs a real address. |
