@@ -8,7 +8,7 @@ import { app, assert, entry, sync, boot, BODY } from './lib.mjs';
 const KC = 4.184;
 const ZOE = { id: 'c1', name: 'Zoe' }, MAX = { id: 'c2', name: 'Max' };
 
-/* The functions in tools/db/coaches.sql and coaches_accept.sql, as far as the app can tell. */
+/* The functions in tools/db/coaches*.sql, as far as the app can tell. */
 function coaching(server, { isCoach = false, coaches = [ZOE, MAX], mine = null, people = [], data = {} } = {}) {
   const s = { mine, calls: [] };
   const state = () => ({ is_coach: isCoach, coaches, mine: s.mine,
@@ -28,6 +28,11 @@ function coaching(server, { isCoach = false, coaches = [ZOE, MAX], mine = null, 
       if (i < 0) throw new Error('That request is no longer there');
       if (a.p_accept) people[i] = { ...people[i], ...s.after, accepted: true }; else people.splice(i, 1);
       return people;
+    },
+    et_set_person: a => {
+      s.calls.push(a);
+      return { goal: a.p_goal, ppk: a.p_ppk, fpk: a.p_fpk, periodise: a.p_periodise, weekly: a.p_weekly,
+               formula: a.p_formula, measured: a.p_measured };
     },
     et_coach_person: a => { s.calls.push(a); if (!data[a.p_user]) throw new Error('not sharing'); return data[a.p_user]; },
   };
@@ -177,6 +182,61 @@ app('a request taken back before the answer leaves the list', async ({ open, ser
   await page.waitForSelector('#v-coach >> text=Nobody has chosen you yet');
 });
 
+const SET = { goal: 'gain', ppk: 2.2, fpk: 1, periodise: 'mod', weekly: true, formula: 'mifflin', measured: false };
+
+app('what a coach sets reaches the person, is locked there, and stays when they stop', async ({ open, server }) => {
+  const srv = server(), s = coaching(srv, { mine: { ...ZOE, as: 'Sam', accepted: true, set: null } });
+  const page = await signedIn(open, srv);
+  const now = () => page.evaluate(() => [S.profile.goal, S.profile.ppk, S.profile.fpk, S.profile.periodise, S.coach.on,
+    S.profile.formula, S.profile.useMeasured]);
+  const locked = () => page.evaluate(() => [...document.querySelectorAll('#p-goal button,#p-ppk,#p-fpk,#p-periodise button,' +
+    '#coach-tog button,#p-formula button')].map(c => c.disabled).filter((v, i, a) => a.indexOf(v) === i));
+  assert.deepEqual(await locked(), [false], 'nothing is locked until the coach sets something');
+  s.mine = { ...s.mine, set: SET };
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => S.profile.ppk === 2.2);
+  assert.deepEqual(await now(), ['gain', 2.2, 1, 'mod', true, 'mifflin', false]);
+  assert.deepEqual(await locked(), [true]);
+  assert.equal(await page.locator('#p-neat:disabled').count(), 0, 'theirs still');
+  await page.evaluate(() => { openOnboard('rerun'); obGo('day'); });
+  assert.match(await page.locator('#ob-body').innerText(), /goal is set by Zoe/, 'and setup is no way round it');
+  await page.click('#ob-finish');
+  await page.evaluate(() => closeOnboard());
+  assert.match(await page.evaluate(() => document.querySelector('[data-setby]').textContent), /Set by Zoe/);
+  /* Another device brings back an older profile: the coach's values hold. */
+  await page.evaluate(() => { S.profile.ppk = 1.5; save(); });
+  await sync(page);
+  assert.equal((await now())[1], 2.2);
+  await sync(page);
+  srv.clear(); await sync(page);
+  assert.deepEqual(srv.pushed(), [], 'and it settles');
+  await page.evaluate(() => coChoose(null));
+  assert.deepEqual(await locked(), [false]);
+  assert.deepEqual(await now(), ['gain', 2.2, 1, 'mod', true, 'mifflin', false]);
+});
+
+app('a coach sets a person\'s targets, and none of their own move', async ({ open, server }) => {
+  const srv = server(), data = {}, people = [];
+  const s = coaching(srv, { isCoach: true, people, data });
+  const page = await signedIn(open, srv);
+  data.p1 = await client(page); people.push(await person(page));
+  const mine = await page.evaluate(() => JSON.stringify([S.profile, S.coach]));
+  await page.click('#role-bar [data-role="coach"]');
+  await page.click('[data-co-person="p1"]');
+  await page.click('[data-co-pane="set"]');
+  await page.fill('[data-co-n="ppk"]', '9');
+  await page.click('[data-co-save]');
+  assert.equal(s.calls.filter(c => c.p_ppk).length, 0, 'out of range is not sent');
+  await page.fill('[data-co-n="ppk"]', '2.2');
+  await page.click('[data-co-k="weekly"][data-co-v="true"]');
+  await page.click('[data-co-k="formula"][data-co-v="mifflin"]');
+  await page.click('[data-co-save]');
+  await page.waitForFunction(() => !coBusy && coData.profile.ppk === 2.2);
+  assert.deepEqual(s.calls.at(-1), { p_user: 'p1', p_goal: 'lean', p_ppk: 2.2, p_fpk: 0.9, p_periodise: 'off', p_weekly: true,
+    p_formula: 'mifflin', p_measured: false });
+  assert.equal(await page.evaluate(() => JSON.stringify([S.profile, S.coach])), mine);
+});
+
 app('reading a client changes nothing of the coach\'s, on the phone or the server', async ({ open, server }) => {
   const srv = server(), data = {}, people = [];
   coaching(srv, { isCoach: true, people, data });
@@ -187,7 +247,7 @@ app('reading a client changes nothing of the coach\'s, on the phone or the serve
   srv.clear();
   await page.evaluate(async () => {
     coRole('coach'); await coPeople(); await coOpen('p1');
-    for (const p of ['diary', 'report', 'overview']) { coPane = p; coRender(); }
+    for (const p of ['diary', 'report', 'set', 'overview']) { coPane = p; coRender(); }
     coRead(() => { S.days = {}; save(); persist(); openReport(7, coEnd, 'Sam'); });
     save();
   });
@@ -217,7 +277,7 @@ app('markup in a client\'s data does not run on the coach\'s page', async ({ ope
   data.p1 = d; people.push(await person(page, { name: bad, email: bad }), await person(page, { id: bad, name: bad, email: bad, accepted: false }));
   await page.evaluate(async () => {
     coRole('coach'); await coPeople(); await coOpen('p1');
-    for (const p of ['overview', 'diary', 'report']) { coPane = p; coRender(); }
+    for (const p of ['overview', 'diary', 'report', 'set']) { coPane = p; coRender(); }
     coRead(() => openReport(7, coEnd, coWho.name));
   });
   await page.waitForTimeout(200);

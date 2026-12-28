@@ -466,6 +466,8 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),
 .seg button{flex:1; padding:8px 4px; font-size:12px; font-weight:500; color:var(--ink-3);
   border-right:1px solid var(--line)}
 .seg button:last-child{border-right:none}
+.seg button:disabled{opacity:.45; cursor:default}
+.seg button[aria-pressed="true"]:disabled{opacity:1}
 .seg button[aria-pressed="true"]{background:var(--surface-2); color:var(--accent); font-weight:700}
 /* The second level of a two-level choice. Same control, quieter, so the row
    above it still reads as the decision and this one as the qualifier. */
@@ -1109,6 +1111,7 @@ body.dragging{cursor:grabbing}
       <button data-f="katch" aria-pressed="false">Katch</button>
       <button data-f="tissue" aria-pressed="false">Tissue</button>
     </div>
+    <p class="hint" data-setby hidden></p>
     <p class="hint" id="formula-note">—</p>
     <div id="model-compare" style="margin-top:6px"></div>
   </div>
@@ -1152,6 +1155,7 @@ body.dragging{cursor:grabbing}
       <button data-coach="0" aria-pressed="true">Fixed targets</button>
       <button data-coach="1" aria-pressed="false">Adjust weekly</button>
     </div>
+    <p class="hint" data-setby hidden></p>
     <p class="hint" id="coach-hint" style="margin-top:9px">&mdash;</p>
   </div>
 
@@ -1168,6 +1172,7 @@ body.dragging{cursor:grabbing}
       <label class="f"><span>Protein g/kg</span><input type="number" id="p-ppk" inputmode="decimal" min="0.8" max="3.5" step="0.1" value="1.8"></label>
       <label class="f"><span>Fat g/kg</span><input type="number" id="p-fpk" inputmode="decimal" min="0.4" max="2" step="0.1" value="0.9"></label>
     </div>
+    <p class="hint" data-setby hidden></p>
     <p class="hint" id="ppk-note">Carbohydrate fills whatever energy is left after protein, fat and your fibre target.</p>
     <div class="eyebrow" style="margin:14px 0 7px">Fuel around training</div>
     <div class="seg" id="p-periodise" role="group" aria-label="Carb periodisation">
@@ -12099,7 +12104,7 @@ function renderBodyView(){
      reading should say so where the figure is. */
   var msg = want !== 'auto' && want !== am
     ? 'Not enough inputs for ' + MODEL_NAMES[want] + ' yet, so ' + MODEL_NAMES[am] + ' is running.'
-    : (want === 'auto' ? 'Auto picked ' + MODEL_NAMES[am] + '.' : MODEL_NAMES[am] + ', your choice.');
+    : (want === 'auto' ? 'Auto picked ' + MODEL_NAMES[am] + '.' : MODEL_NAMES[am] + (coSetBy() ? '.' : ', your choice.'));
   if (am === 'tissue') msg += ' Only as good as the muscle figure behind it — a scale reading is ' +
     'a sharper estimate, not a measurement.';
   el('formula-note').innerHTML = msg;
@@ -12143,7 +12148,7 @@ function renderBodyView(){
   el('measured-toggle').innerHTML = a.ok
     ? '<button class="btn ' + (p.useMeasured ? '' : 'ghost') + '" id="use-measured">' +
       (p.useMeasured ? 'Using your measured expenditure' : 'Use my measured expenditure instead') +
-      '</button><p class="hint">Your last ' + a.covered + ' logged days and ' + a.weighins +
+      '</button><p class="hint" data-setby hidden></p><p class="hint">Your last ' + a.covered + ' logged days and ' + a.weighins +
       ' weigh-ins put it at <strong>' + fmtE(a.tdee, true) + '</strong> a day. Measured beats predicted ' +
       'once there is enough of it — today\'s sessions still get added on top.</p>'
     : '<p class="hint">After about ten logged days and three weigh-ins, Trends can measure your ' +
@@ -12151,6 +12156,7 @@ function renderBodyView(){
   if (a.ok) el('use-measured').addEventListener('click', function(){
     S.profile.useMeasured = !S.profile.useMeasured; save(); renderAll();
   });
+  coLock();
 
   /* weigh-in history */
   el('wt-count').textContent = S.weights.length
@@ -15789,7 +15795,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-99';
+var APP_VERSION = '2026.12.28-100';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16359,7 +16365,7 @@ function syncNow(){
         /* Nobody has told this account's diary about a body yet. */
         if (!(+S.profile.wt > 0) && el('onboard').hidden){ closeSheet(); openOnboard('setup'); }
       }
-      if (coFor !== uid) coLoad();
+      if (coFor !== uid) coLoad(); else coHold();
       return {pulled:pulled, pushed:pushed};
     });
   });
@@ -17386,11 +17392,12 @@ function renderOnboard(){
          ['1.5','On your feet most of the day'],['1.7','Manual labour / trade']].map(function(o){
           return '<option value="' + o[0] + '"' + (d.neat === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select></label>' +
-      '<h2 style="margin-top:22px">Goal</h2>' +
-      '<p class="lede">This shifts the target away from what you burn. It can be changed any ' +
+      '<h2 style="margin-top:22px">Goal</h2>' + (coSetBy()
+      ? '<p class="lede">Your goal is set by ' + esc(coSetBy()) + '.</p>'
+      : '<p class="lede">This shifts the target away from what you burn. It can be changed any ' +
       'day, and the app works from your own intake and weight trend once there is enough of ' +
       'both to be worth reading.</p>' +
-      obSeg('goal', d.goal, [['cut','Lose'],['lean','Lose slow'],['maintain','Maintain'],['gain','Gain']]);
+      obSeg('goal', d.goal, [['cut','Lose'],['lean','Lose slow'],['maintain','Maintain'],['gain','Gain']]));
     foot.innerHTML =
       '<button class="btn ghost" data-ob-go="scale">Back</button>' +
       '<button class="btn" id="ob-finish">Done</button>';
@@ -17448,7 +17455,7 @@ function obCommit(){
   function opt(v){ return v === '' || v == null ? null : +v; }
   p.sex = d.sex; p.age = +d.age; p.ht = +d.ht; p.wt = +d.wt;
   p.bf = opt(d.bf); p.smm = opt(d.smm); p.smmUnit = d.smmUnit; p.bone = opt(d.bone);
-  p.neat = +d.neat; p.goal = d.goal; p.onboarded = true;
+  p.neat = +d.neat; if (!coSetBy()) p.goal = d.goal; p.onboarded = true;
   /* The weight they just typed is also their first weigh-in. Without this the
      trend line has nothing to start from and the charts open empty. */
   S.weights = S.weights.filter(function(w){ return w.d !== DAY; });
@@ -17533,14 +17540,15 @@ function obVerify(){
    that someone's diary until it is switched off again.
 
    The server decides all of it — who is a coach, who shares with whom — in
-   tools/db/coaches.sql and coaches_accept.sql. Nothing here grants anything; it asks, and shows what
+   tools/db/coaches*.sql. Nothing here grants anything; it asks, and shows what
    comes back. What a coach reads is held in memory and never written to this
    device, and never goes anywhere near S as it is saved. */
 var coFor = null;                        // whose answer coState is
-var coState = null;                      // {is_coach, waiting, coaches:[{id,name}], mine:{id,name,as,since,accepted}|null}
+var coState = null;                      // {is_coach, waiting, coaches:[{id,name}], mine:{id,name,as,since,accepted,set}|null}
 var coDraft = {id:'', name:''};
 var coBusy = false, coMsg = '';
 var coList = null, coErr = '';           // the people who share with you, or have asked to
+var coSet = null;                        // the open person's settings, as being edited
 var coAsking = '';                       // the request being answered
 var coWho = null, coData = null;         // the one that is open, and their data
 var coPane = 'overview', coDay = '', coEnd = '';
@@ -17576,7 +17584,45 @@ function coTake(st){
   if (!st.is_coach) coRole('me');
   else if (pushJoined) coRole('coach');
   pushJoined = false;
+  coHold();
   coRenderMine();
+}
+/* What a coach decides, copied into a diary: the person's own on their phone,
+   or the borrowed one on the coach's screen. True if anything moved. */
+function coApply(st, set){
+  var want = {goal:set.goal, ppk:+set.ppk, fpk:+set.fpk, periodise:set.periodise, formula:set.formula,
+              useMeasured:!!set.measured}, moved = false;
+  Object.keys(want).forEach(function(k){
+    if (st.profile[k] !== want[k]){ st.profile[k] = want[k]; moved = true; }
+  });
+  if (!st.coach) st.coach = {on:false, target:null, last:null, history:[]};
+  if (!!st.coach.on !== !!set.weekly){ st.coach.on = !!set.weekly; moved = true; }
+  return moved;
+}
+/* Run when the server answers and after each sync, because another device can
+   bring back a profile from before the coach's change. The name is kept on
+   the device so the controls are still locked with no signal. */
+function coHold(){
+  if (!coState || !auth || coFor !== auth.user_id || S.owner !== coFor) return;
+  var mine = coState.mine, set = mine && mine.accepted && mine.set;
+  var by = set ? mine.name : '', was = (S.ui || {}).setBy || '';
+  var moved = set ? coApply(S, set) : false;
+  if (!moved && by === was) return;
+  S.ui = S.ui || {};
+  if (by) S.ui.setBy = by; else delete S.ui.setBy;
+  save(); renderAll();
+  if (moved) toast(by + ' changed your targets.');
+}
+function coSetBy(){ return (auth && (S.ui || {}).setBy) || ''; }
+function coLock(){
+  var by = coSetBy();
+  Array.prototype.forEach.call(document.querySelectorAll('#p-formula button,#coach-tog button,' +
+      '#p-periodise button,#p-goal button,#p-ppk,#p-fpk,#use-measured'), function(c){ c.disabled = !!by; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-setby]'), function(h){
+    h.hidden = !by;
+    h.textContent = !by ? '' : h.previousElementSibling.id === 'p-periodise'
+      ? 'Goal, protein, fat and fuel are set by ' + by + '.' : 'Set by ' + by + '.';
+  });
 }
 
 /* How many are waiting, on the switch, for a coach whose phone never rang. */
@@ -17587,7 +17633,7 @@ function coCount(n){
 /* An answer comes while the app is in the background, on either side of it. */
 function coRefresh(){
   if (document.hidden || !auth || !coState || coBusy || coDraft.id) return;
-  if (coState.is_coach || coPending()) coLoad();
+  if (coState.is_coach || coState.mine) coLoad();
   if (document.body.classList.contains('coaching') && !coWho && !coAsking) coPeople();
 }
 
@@ -17634,7 +17680,8 @@ function coTerms(name, asking){
   return (asking ? who + ' gets your name and email, and has to accept. Until then they see nothing else. ' +
       'After that they can see your body details and ' : who + ' can see your name and email, your body details and ') +
     'weigh-ins, and the last ' + CO_DAYS + ' days of your diary: food, water, training and steps. ' +
-    'They can read it, not change it. You can stop at any time under Me.';
+    'They cannot change what you log. They can set your goal, protein, fat and training fuel, and how your target is ' +
+    'worked out. You can stop at any time under Me.';
 }
 function coRenderMine(){
   var card = el('mycoach-card');
@@ -17688,6 +17735,7 @@ function coRole(r){
   coPeople();
 }
 function coTakePeople(l){
+  if (!coState) return;                                // signed out while it was on its way
   coList = coClean(l || []);
   coCount(coList.filter(coAsks).length);
 }
@@ -17724,7 +17772,7 @@ function coOpen(id){
   coDay = todayISO(); coEnd = shiftISO(todayISO(), -1);
   coRender(); window.scrollTo(0, 0);
   return coCall('et_coach_person', {p_user:id}).then(function(d){
-    if (coWho && coWho.id === id) coData = coStateOf(coClean(d), coWho.name);
+    if (coWho && coWho.id === id) { coData = coStateOf(coClean(d), coWho.name); coSet = coSetOf(coData); }
   }).catch(function(e){ if (coWho && coWho.id === id) coErr = syncErr(e); })
     .then(function(){ if (coWho && coWho.id === id) coRender(); });
 }
@@ -17749,6 +17797,7 @@ function coStateOf(d, name){
   for (k in (d.profile || {})) if (d.profile[k] != null) st.profile[k] = d.profile[k];
   st.profile.name = name;
   if (d.coach) st.coach = d.coach;
+  if (d.set) coApply(st, d.set);
   st.weights = d.weights || [];
   Object.keys(d.days || {}).forEach(function(iso){
     var x = d.days[iso] || {}, m = x.meals || {}, meals = {};
@@ -17793,7 +17842,7 @@ function coRender(){
     return;
   }
   var tabs = '<div class="subtabs" role="group" aria-label="Sections">' +
-    [['overview','Overview'],['diary','Diary'],['report','Report']].map(function(t){
+    [['overview','Overview'],['diary','Diary'],['report','Report'],['set','Settings']].map(function(t){
       return '<button data-co-pane="' + t[0] + '" aria-pressed="' + (coPane === t[0]) + '">' + t[1] + '</button>';
     }).join('') + '</div>';
   var unit = S.profile.unit;               // the coach reads in their own
@@ -17801,7 +17850,8 @@ function coRender(){
     coRead(function(){
       S.profile.unit = unit;
       box.innerHTML = head + tabs +
-        (coPane === 'diary' ? coDiaryHtml() : coPane === 'report' ? coReportHtml() : coOverviewHtml());
+        (coPane === 'diary' ? coDiaryHtml() : coPane === 'report' ? coReportHtml() :
+          coPane === 'set' ? coSetHtml() : coOverviewHtml());
       if (coPane === 'overview'){
         drawEnergyChart(el('co-energy'));
         drawWeightChart(el('co-weight'), el('co-rate'));
@@ -17888,6 +17938,54 @@ function coOverviewHtml(){
     '<div class="card"><div class="card-head"><h2>Weight</h2><span class="right" id="co-rate"></span></div>' +
       '<svg class="chart" id="co-weight" viewBox="0 0 340 140" preserveAspectRatio="xMidYMid meet"></svg></div>';
 }
+function coSetOf(st){
+  var p = st.profile;
+  return {goal:p.goal || 'maintain', ppk:p.ppk, fpk:p.fpk, periodise:p.periodise || 'off', weekly:!!(st.coach && st.coach.on),
+          formula:p.formula || 'auto', measured:!!p.useMeasured};
+}
+function coSeg(k, opts){
+  return '<div class="seg" role="group">' + opts.map(function(o){
+    return '<button data-co-k="' + k + '" data-co-v="' + o[0] + '" aria-pressed="' +
+      (String(coSet[k]) === o[0]) + '">' + o[1] + '</button>';
+  }).join('') + '</div>';
+}
+function coSetHtml(){
+  function num(k, label, lo, hi){
+    return '<label class="f"><span>' + label + '</span><input type="number" inputmode="decimal" step="0.1" min="' + lo +
+      '" max="' + hi + '" data-co-n="' + k + '" value="' + esc(coSet[k]) + '"></label>';
+  }
+  return '<div class="card"><div class="card-head"><h2>Goal</h2></div>' +
+      coSeg('goal', [['cut','Lose'],['lean','Lose slow'],['maintain','Maintain'],['gain','Gain']]) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>Protein and fat</h2></div><div class="grid2">' +
+      num('ppk', 'Protein g/kg', 0.8, 3.5) + num('fpk', 'Fat g/kg', 0.4, 2) + '</div>' +
+      '<p class="hint">Trend weight is ' + g(bodyKg(), 1) + ' kg. Carbohydrate fills what is left.</p></div>' +
+    '<div class="card"><div class="card-head"><h2>Fuel around training</h2></div>' +
+      coSeg('periodise', [['off','Even'],['mod','Moderate'],['strong','Strong']]) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>Targets</h2></div>' +
+      coSeg('weekly', [['false','Fixed targets'],['true','Adjust weekly']]) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>Resting rate model</h2></div>' +
+      coSeg('formula', [['auto','Auto'],['mifflin','Mifflin'],['katch','Katch'],['tissue','Tissue']]) +
+      '<p class="hint">Katch needs their body fat, and Tissue their muscle as well. Without those the app uses the next best.</p></div>' +
+    '<div class="card"><div class="card-head"><h2>Expenditure</h2></div>' +
+      coSeg('measured', [['false','From the model'],['true','Measured']]) +
+      '<p class="hint">Measured takes about ten logged days and three weigh-ins. Until then the model is used.</p></div>' +
+    '<p class="note" style="margin:14px 0 11px">Once saved, ' + esc(coWho.name) + ' sees these as set by you and cannot ' +
+      'change them. They reach their phone when the app is next opened.</p>' +
+    '<button class="btn" data-co-save="1"' + (coBusy ? ' disabled' : '') + '>' + (coBusy ? 'Saving…' : 'Save') + '</button>';
+}
+function coSaveSet(){
+  var who = coWho, s = coSet;
+  if (coBusy || !who || !s) return;
+  if (!(s.ppk >= 0.8 && s.ppk <= 3.5)) return toast('Protein goes from 0.8 to 3.5 g/kg.');
+  if (!(s.fpk >= 0.4 && s.fpk <= 2)) return toast('Fat goes from 0.4 to 2 g/kg.');
+  coBusy = true; coRender();
+  return coCall('et_set_person', {p_user:who.id, p_goal:s.goal, p_ppk:+s.ppk, p_fpk:+s.fpk, p_periodise:s.periodise,
+      p_weekly:s.weekly, p_formula:s.formula, p_measured:s.measured}).then(function(set){
+    if (coWho === who && coData){ coApply(coData, set); coSet = coSetOf(coData); }
+    toast('Saved for ' + who.name + '.');
+  }).catch(function(e){ toast('That did not save. ' + syncErr(e)); })
+    .then(function(){ coBusy = false; if (coWho === who) coRender(); });
+}
 function coStep(dir, label, off){
   return '<button data-co-step="' + dir + '" aria-label="' + label + '"' + (off ? ' disabled' : '') + '>' +
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16"><path d="' +
@@ -17949,6 +18047,11 @@ function bindCoaching(){
     else if (d.coYes) coAnswer(d.coYes, true);
     else if (d.coNo) coAnswer(d.coNo, false);
     else if (d.coRing) pushOn(true);
+    else if (d.coSave) coSaveSet();
+    else if (d.coK){
+      coSet[d.coK] = d.coV === 'true' ? true : d.coV === 'false' ? false : d.coV;
+      coRender();
+    }
     else if (d.coPerson) coOpen(d.coPerson);
     else if (d.coPane){ coPane = d.coPane; coRender(); }
     else if (d.coStep){ coDay = shiftISO(coDay, +d.coStep); coRender(); }
@@ -17959,6 +18062,9 @@ function bindCoaching(){
     var v = ev.target.value, t = todayISO();
     coEnd = !v ? shiftISO(t, -1) : v > t ? t : v;
     ev.target.value = coEnd;
+  });
+  el('v-coach').addEventListener('input', function(ev){
+    if (ev.target.dataset.coN) coSet[ev.target.dataset.coN] = ev.target.value;
   });
   document.addEventListener('visibilitychange', coRefresh);
   /* The chooser, wherever it is drawn. */

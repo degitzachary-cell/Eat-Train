@@ -64,6 +64,7 @@ select refused('another coach declines', $$select et_answer_person('00000000-000
 select ok('nobody is waiting on another coach', et_coach_state()->'waiting' = '0'::jsonb);
 
 select be('0a');
+select refused('setting before accepting', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', true, 'auto', false)$$);
 select ok('one waiting', et_coach_state()->'waiting' = '1'::jsonb);
 select ok('a request is a name and an address', et_coach_people()->0->>'name' = 'One'
   and et_coach_people()->0->>'email' = 'one@example.com' and et_coach_people()->0->'accepted' = 'false'::jsonb);
@@ -82,10 +83,24 @@ select et_choose_coach('c0000000-0000-0000-0000-00000000000a', 'One');
 select be('0a');
 select ok('accepting works', et_answer_person('00000000-0000-0000-0000-000000000001', true)->0->'accepted' = 'true'::jsonb);
 select ok('nobody left waiting', et_coach_state()->'waiting' = '0'::jsonb);
+select ok('a coach sets seven things', (et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', true, 'auto', false)->>'ppk')::numeric = 2);
+select ok('and reads them back', et_coach_person('00000000-0000-0000-0000-000000000001')->'set'->>'periodise' = 'mod');
+select refused('a goal that is not offered', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'bulk', 2, 1, 'mod', true, 'auto', false)$$);
+select refused('protein out of range', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 9, 1, 'mod', true, 'auto', false)$$);
+select refused('a value that is not offered', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, '<b>', true, 'auto', false)$$);
+select refused('a missing value', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', null, 'auto', false)$$);
+select refused('setting for someone who never asked', $$select et_set_person('00000000-0000-0000-0000-000000000002', 'lean', 2, 1, 'mod', true, 'auto', false)$$);
+select be('0b');
+select refused('another coach setting', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', true, 'auto', false)$$);
+select be('01');
+select refused('a person setting through the coach''s function', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', true, 'auto', false)$$);
+select ok('the person is told what was set', et_coach_state()->'mine'->'set'->'weekly' = 'true'::jsonb);
+select be('0a');
 select refused('declining someone already accepted', $$select et_answer_person('00000000-0000-0000-0000-000000000001', false)$$);
 select be('01');
 select ok('a new name keeps the acceptance',
   et_choose_coach('c0000000-0000-0000-0000-00000000000a', 'Uno')->'mine'->'accepted' = 'true'::jsonb);
+select ok('and the settings', et_coach_state()->'mine'->'set'->'ppk' = '2'::jsonb);
 
 select be('0a');
 select ok('the coach has one person', jsonb_array_length(et_coach_people()) = 1);
@@ -112,6 +127,7 @@ select be('01');
 select et_choose_coach('c0000000-0000-0000-0000-00000000000b', 'One');
 select be('0a');
 select refused('the old coach after a change', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
+select ok('settings do not follow to a new coach', et_coach_state()->'mine'->'set' = 'null'::jsonb) from (select be('01')) x;
 select be('0b');
 select refused('the new coach before accepting', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
 select et_answer_person('00000000-0000-0000-0000-000000000001', true);
@@ -128,4 +144,5 @@ select refused('state, signed out', 'select et_coach_state()');
 select refused('people, signed out', 'select et_coach_people()');
 select refused('person, signed out', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
 select refused('answer, signed out', $$select et_answer_person('00000000-0000-0000-0000-000000000001', true)$$);
+select refused('set, signed out', $$select et_set_person('00000000-0000-0000-0000-000000000001', 'lean', 2, 1, 'mod', true, 'auto', false)$$);
 select refused('choose, signed out', $$select et_choose_coach(null)$$);
