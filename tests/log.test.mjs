@@ -34,7 +34,7 @@ app('a logged food carries its own numbers, scaled from the table', async ({ ope
 
 app('a typed amount is taken as grams', async ({ open }) => {
   const page = await open();
-  const e = await logFood(page, 'Honey', 'snack', 'g — type the amount', 21);
+  const e = await logFood(page, 'Honey', 'snack', 'g, type the amount', 21);
   assert.equal(e.grams, 21);
 });
 

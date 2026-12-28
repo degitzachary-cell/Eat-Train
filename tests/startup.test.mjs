@@ -62,13 +62,13 @@ app('every tab and sub-tab renders from that state', async ({ open }) => {
     const seen = [];
     ['today', 'train', 'recipes', 'trends', 'body'].forEach(v => {
       switchView(v);
-      const bar = document.getElementById('sub-' + v);
-      const subs = bar ? [...bar.querySelectorAll('[data-sub]')].map(b => b.dataset.sub) : [null];
+      const panes = [...document.querySelectorAll('#v-' + v + ' > .subpane')].map(p => p.dataset.pane);
+      const subs = panes.length ? panes : [null];
       subs.forEach(sub => { if (sub) setSub(v, sub); renderAll(); seen.push(v + (sub ? '/' + sub : '')); });
     });
     return seen;
   });
-  assert.equal(visited.length, 15, 'four under Today, three under Train, Recipes, three under Progress, four under Me');
+  assert.equal(visited.length, 18, 'four under Today, three under Train, Recipes, four under Progress, six under Me');
 });
 
 app('a relaunch reads back what was saved', async ({ open }) => {

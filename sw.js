@@ -1,4 +1,4 @@
-/* TrueCount's service worker. Three jobs: open the app with no signal, get a
+/* Running Total's service worker. Three jobs: open the app with no signal, get a
    new build onto a phone, and show reminders.
 
    The copy of the app held here is served first, at once, on every open. The
@@ -11,6 +11,7 @@
    the page asks for it, so a build that breaks at start-up, and so cannot
    ask for anything, is still replaced by the one that fixes it. */
 
+/* Named before the app was. A new name would only strand what is already held. */
 const SHELL = 'truecount-shell';
 const FONTS = 'truecount-fonts';
 /* Caches are shared by every site on this origin, and github.io gives one
@@ -102,7 +103,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch (err) { /* shown with the plain title */ }
-  e.waitUntil(self.registration.showNotification(d.title || 'TrueCount', {
+  e.waitUntil(self.registration.showNotification(d.title || 'Running Total', {
     body: d.body || '', icon: 'icon-192.png', data: { kind: d.kind || '' },
     /* A second lunch reminder replaces the first. Two people joining are two. */
     ...(d.kind && d.kind !== 'joined' ? { tag: d.kind } : {})

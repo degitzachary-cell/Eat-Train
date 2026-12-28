@@ -1,4 +1,4 @@
-/* The harness. TrueCount has no build and no modules: every function and the
+/* The harness. Running Total has no build and no modules: every function and the
    whole state object S are globals on the page, so a test opens index.html in
    a real browser and calls the app's own code. Nothing here reimplements any
    of it.
