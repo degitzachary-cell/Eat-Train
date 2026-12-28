@@ -842,8 +842,15 @@ something folded silently into the number.
 
 A watch counts every step, training included, and the session is already priced in
 full — so counting both pays for the run twice. Steps taken during logged sessions are
-estimated from cadence and taken back out of the daily total; only what is left is
-added. On an hour-long run that correction is worth over a thousand kilojoules.
+estimated from cadence and taken back out of the daily total. On an hour-long run that
+correction is worth over a thousand kilojoules.
+
+The activity setting has walking in it as well, so the first few thousand of what is left
+are not added either: 2,500 steps on *Desk job*, 5,000 on *Mostly seated*, 7,500 on *On your
+feet* and 10,000 on *Manual labour*. Only steps past that count, and a day under it takes
+nothing away. The figures are the lower edges of the Tudor-Locke steps-a-day bands; matching
+them to the settings is a judgement, not a measurement. A coached target measured before this
+had every step added on top, so `carryStepsIntoCoach()` moves the difference into it, once.
 
 Under **Other**, walks, hikes and runs take their steps out, and so do football, AFL, rugby,
 touch, netball, basketball and tennis. The sports use 80 steps a minute, which is an
@@ -1867,7 +1874,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-Two hundred and twenty-three tests in nineteen files, about half a minute. On a machine that
+Two hundred and twenty-six tests in nineteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1885,7 +1892,7 @@ passed.
 | `coach.test.mjs` | 17 | The target arithmetic, macros, what you ate being allowed for, half-logged days, odd weigh-ins, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 20 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
-| `sessions.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
+| `sessions.test.mjs` | 12 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `training.test.mjs` | 3 | The session form: the last pace offered again, and the last recorded distance, time and elevation not. |
 | `midnight.test.mjs` | 3 | The app left open past midnight: today moving on, a past day staying put, and a sheet that points at an entry holding the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
