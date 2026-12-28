@@ -156,3 +156,55 @@ app('a coached target takes in the steps it was measured on top of, once', async
   near(r.now, r.old, 0.01, 'an ordinary day asks for what it did before');
   assert.equal(r.once, r.twice);
 });
+
+const finish = (page, how) => page.evaluate(how => {
+  document.querySelector('#rf-fin [data-fin="' + how + '"]').click();
+  const r = buildRun();
+  return { kcal: r.kj / 4.184, climb: r.climb / 4.184, note: el('run-note').textContent,
+           asked: !el('rf-fin-row').hidden, kg: bodyKg() };
+}, how);
+
+app('a climb costs what ACSM says, and coming back down returns part of it', async ({ open }) => {
+  const page = await open();
+  const flat = await fill(page, { dur: 50, pace: '5:00' });
+  await fill(page, { dur: 50, pace: '5:00', gain: 250 });
+  const up = await finish(page, 'up');
+  near(up.kcal - flat.kcal, 0.0045 * 250 * up.kg, 0.1, 'uphill only pays for the whole climb');
+  const back = await finish(page, 'back');
+  near(back.climb / up.climb, 0.3, 0.03, 'a rolling 10 km gets about 70% of it back');
+  near(back.kcal - flat.kcal, back.climb, 0.01, 'the note names what was added');
+  assert.match(back.note, /way down/);
+  assert.doesNotMatch(up.note, /way down/);
+});
+
+app('less comes back the steeper it gets, and never more than went in', async ({ open }) => {
+  const page = await open();
+  const s = await page.evaluate(() => [0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.45, 2].map(descentShare));
+  for (let i = 1; i < s.length; i++) assert.ok(s[i] <= s[i - 1] && s[i] >= 0 && s[i] <= 1, s.join(' '));
+  near(s[3], 0.61, 0.02, '10%');
+  near(s[4], 0.33, 0.02, '20%');
+});
+
+app('an interval session charges for the climb typed', async ({ open }) => {
+  const page = await open();
+  const flat = await fill(page, {}, 'workout');
+  await fill(page, { gain: 200 }, 'workout');
+  const up = await finish(page, 'up');
+  near(up.kcal - flat.kcal, 0.0045 * 200 * up.kg, 0.1, 'all 200 m of it');
+  await fill(page, { gain: 200, actual: flat.km / 2 }, 'workout');
+  const cut = await finish(page, 'up');
+  near(cut.kcal - flat.kcal / 2, 0.0045 * 200 * up.kg, 0.5, 'and still all of it when cut short');
+});
+
+app('the climb question appears with a climb, and starts over after saving', async ({ open }) => {
+  const page = await open();
+  await fill(page, {});
+  assert.equal(await page.evaluate(() => el('rf-fin-row').hidden), true);
+  await fill(page, { gain: 100 });
+  assert.equal((await finish(page, 'up')).asked, true);
+  assert.deepEqual(await page.evaluate(() => {
+    el('run-save').click();
+    const on = document.querySelector('#rf-fin [aria-pressed="true"]').dataset.fin;
+    return [on, el('rf-fin-row').hidden, JSON.stringify(S.runLast).includes('.fin')];
+  }), ['back', true, false]);
+});
