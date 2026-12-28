@@ -18,7 +18,7 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Hosting | GitHub Pages. No build. |
 | The app | `index.html` — one file, about 1.5 MB and 18,200 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | **Me → Account and data**, at the foot: *Build* and *Served from*. `2026.12.28-102` as this was written. |
+| Build shown in the app | **Me → Account and data**, at the foot: *Build* and *Served from*. `2026.12.28-103` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
