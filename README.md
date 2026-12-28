@@ -792,9 +792,9 @@ for the running it describes — jogging between rep starts, drills, and ground 
 during a loaded carry are all real distance it cannot see. Whatever the device recorded beyond
 what the plan describes becomes its own block, priced at the pace those leftover
 minutes and kilometres imply — walking if that is what it works out to, standing if no
-ground was covered. When the plan describes *more* than was recorded, that is reported
-rather than quietly corrected, because a stated discrepancy is more use than a silent
-adjustment when the protocol varies session to session.
+ground was covered. When the plan covers *more* ground than was recorded, the running
+is scaled down to the recorded distance, and the note under the total says how much came
+off. Any climb is kept whole. Recorded time is read as `h:mm:ss`, `mm:ss` or plain minutes.
 
 Afterburn (EPOC) is an optional flat 6%, off by default. It is real after hard
 sessions but too variable to state precisely, so it is a labelled choice rather than
@@ -806,6 +806,11 @@ A watch counts every step, training included, and the session is already priced 
 full — so counting both pays for the run twice. Steps taken during logged sessions are
 estimated from cadence and taken back out of the daily total; only what is left is
 added. On an hour-long run that correction is worth over a thousand kilojoules.
+
+Under **Other**, walks, hikes and runs take their steps out, and so do football, AFL, rugby,
+touch, netball, basketball and tennis. The sports use 80 steps a minute, which is an
+assumption set low on purpose, not a measurement. Dancing, skipping, the cross trainer and
+housework are not corrected.
 
 Cadence sets the estimate and is adjustable. The figure is stored with the session when
 you log it, so changing cadence later does not rewrite your history.
@@ -1792,7 +1797,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and sixty-six tests in fourteen files, about half a minute. On a machine that
+A hundred and seventy-four tests in fifteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1810,6 +1815,7 @@ passed.
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
+| `training.test.mjs` | 8 | Entering a session: recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |

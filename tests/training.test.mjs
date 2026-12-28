@@ -1,0 +1,94 @@
+/* Entering a session: what the recorded distance and time do to its cost, and
+   which steps come back out of the day. */
+import { app, assert } from './lib.mjs';
+
+/* Fill the run form the way a person does and read what it would log. */
+const fill = (page, fields, mode = 'easy') => page.evaluate(([f, mode]) => {
+  S.runLast = { 'mode.run': mode };
+  renderModes(); showPane(); renderRunFields();
+  for (const k in f) el('rf-' + k).value = f[k];
+  const r = updateRun();
+  return { kcal: r.kj / 4.184, km: r.km, mins: r.mins, steps: workoutSteps(r),
+           parts: r.blocks.reduce((a, b) => a + b.kj, 0) / 4.184,
+           note: el('run-note').textContent };
+}, [fields, mode]);
+const near = (a, b, by, why) => assert.ok(Math.abs(a - b) <= by, `${why}: ${a} against ${b}`);
+
+app('recorded times are read as h:mm:ss, mm:ss or minutes', async ({ open }) => {
+  const page = await open();
+  assert.deepEqual(await page.evaluate(() =>
+    ['1:02:00', '0:55:00', '62:00', '62', '4:55', '', 'x'].map(parsePace)),
+    [3720, 3300, 3720, 3720, 295, null, null]);
+});
+
+app('a run over an hour is saved at the time recorded', async ({ open }) => {
+  const page = await open();
+  await fill(page, { dur: 60, pace: '5:00', actual: 14, actualt: '1:10:00' });
+  const w = await page.evaluate(() => { el('run-save').click(); return dayRO(DAY).workouts[0]; });
+  assert.equal(w.mins, 70);
+  assert.equal(w.km, 14);
+});
+
+app('a shorter recorded run costs what the recorded distance costs', async ({ open }) => {
+  const page = await open();
+  const short = await fill(page, { dur: 50, pace: '5:00', actual: 8, actualt: '40:00' });
+  const plain = await fill(page, { dur: 40, pace: '5:00' });
+  near(short.kcal, plain.kcal, 0.5, '8 km of a planned 10 is priced as 8');
+  assert.equal(short.steps, plain.steps, 'and takes out the steps of 8');
+  near(short.parts, short.kcal, 0.01, 'the parts still add up to the total');
+  assert.match(short.note, /came off/);
+  assert.doesNotMatch(short.note, /quicker than planned/);
+
+  const noTime = await fill(page, { dur: 50, pace: '5:00', actual: 8 });
+  near(noTime.kcal, plain.kcal, 0.5, 'without a time as well');
+  near(noTime.mins, 40, 0.01, 'the time follows the distance');
+});
+
+app('a shorter recorded run keeps the whole climb', async ({ open }) => {
+  const page = await open();
+  const short = await fill(page, { dur: 50, pace: '5:00', gain: 200, actual: 8 });
+  const plain = await fill(page, { dur: 40, pace: '5:00', gain: 200 });
+  near(short.kcal, plain.kcal, 0.5, '200 m climbed is 200 m climbed');
+});
+
+app('a longer or matching recorded run is priced as before', async ({ open }) => {
+  const page = await open();
+  const plan = await fill(page, { dur: 50, pace: '5:00' });
+  const same = await fill(page, { dur: 50, pace: '5:00', actual: 10, actualt: '50:00' });
+  const long = await fill(page, { dur: 50, pace: '5:00', actual: 12, actualt: '1:00:00' });
+  near(same.kcal, plan.kcal, 0.01, 'nothing to reconcile');
+  near(long.kcal, plan.kcal * 1.2, 0.5, 'two extra kilometres are charged');
+});
+
+app('an interval session cut short is scaled, and its rest is not', async ({ open }) => {
+  const page = await open();
+  const plan = await fill(page, {}, 'workout');
+  const cut = await fill(page, { actual: plan.km / 2 }, 'workout');
+  near(cut.kcal, plan.kcal / 2, 0.5, 'half the ground is half the cost');
+  near(cut.mins, (plan.mins - 5) / 2 + 5, 0.01, 'the five minutes of rest still happened');
+});
+
+app('hikes and field sports take their steps out of the day; the bike does not', async ({ open }) => {
+  const page = await open();
+  const log = (name, mins) => page.evaluate(([name, mins]) => {
+    day(DAY).workouts = []; day(DAY).steps = 15000;
+    el('w-act').value = ACTIVITIES.findIndex(a => a[0] === name);
+    el('w-min').value = mins; el('w-save').click();
+    return { stored: day(DAY).workouts[0].steps, net: dayNetSteps(DAY) };
+  }, [name, mins]);
+  assert.deepEqual(await log('Hiking, hills', 120), { stored: 13800, net: 1200 });
+  assert.deepEqual(await log('Netball', 60), { stored: 4800, net: 10200 });
+  assert.deepEqual(await log('Walking, brisk (6 km/h)', 60), { stored: 6900, net: 8100 });
+  assert.deepEqual(await log('Spin class', 60), { stored: 0, net: 15000 });
+  assert.deepEqual(await page.evaluate(() =>
+    SPORTS_ON_FOOT.filter(n => !ACTIVITIES.some(a => a[0] === n))), [], 'every sport named is on the list');
+});
+
+app('an activity already in the diary keeps its numbers', async ({ open }) => {
+  const page = await open();
+  assert.equal(await page.evaluate(() => {
+    day(DAY).steps = 15000;
+    day(DAY).workouts.push({ name: 'Hiking, hills', type: 'cardio', mins: 120, met: 6.5, kj: 3600 });
+    return dayNetSteps(DAY);
+  }), 15000);
+});
