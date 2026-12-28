@@ -17,7 +17,7 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Hosting | GitHub Pages. No build. |
 | The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.09.09-84` as this was written. |
+| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-85` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
@@ -151,10 +151,12 @@ Two ways in: **Continue with Google**, or a **six-digit code** emailed to you. N
 involves a password. Google needs the app on the web, because OAuth has to redirect back
 to an address — a copy of the file opened from disk has none, and says so.
 
-**Sign in before setting anything up on a reinstalled phone.** Completing setup first
-stamps a fresh profile as newer than the one on the server, and the next sync then
-pushes it over the top. Days, weigh-ins, foods and recipes survive that, because they are
-rows of their own; your settings and coach history do not. See [Sync](#sync).
+**Sign in before setting anything up on a reinstalled phone.** Signing in first brings
+everything back, settings and coach included. Completing setup first makes a fresh
+profile that really is newer than the one on the server, and the next sync then pushes
+it over the top. Days, weigh-ins, foods and recipes survive that, because they are rows
+of their own; your settings and coach history do not. See [Sync](#sync) and
+[Unfinished](#unfinished).
 
 Nothing is written to the profile until every required answer is in, so abandoning
 setup halfway leaves no half-built body behind. Anyone with a diary saved before this
@@ -940,7 +942,10 @@ run and the target came out 1,100 Cal high; protein and fat are fixed per kilogr
 all of it landed in carbohydrate and the day asked for 900 g. The first check-in now
 seeds from `restBase()` — expenditure times the goal multiplier, with no session and no
 periodisation in it — and `repairCoachSeed()` runs once per stored coach to recover the
-base an affected account should have had, moving every later step with it.
+base an affected account should have had, moving every later step with it. A first
+check-in made on the fixed code marks its coach as already right; without that mark the
+repair ran at the next launch against a correct base and cut it — from 8,049 kJ to 7,201
+in the test that found it — whenever the first check-in fell on a light training day.
 
 Goals, and the rate each implies: **cut** is 20% below expenditure and −0.75% of body
 weight a week; **lean** is 10% below and −0.35%; **maintain** matches; **gain** is 10%
@@ -1268,6 +1273,26 @@ different day edited on the laptop both survive; the same day edited on both kee
 later one. A conflict is scoped to the thing that actually conflicts and not to the whole
 history. Every save schedules a sync four seconds later, and one runs at launch.
 
+**How a change is noticed.** Each row carries the time it last changed, and a save
+works out which rows changed by comparing every row with a snapshot of how it stood at
+the previous save. Four things about that snapshot matter, and each was a fault until
+build 85:
+
+- **It is taken when the app loads**, from what was loaded. Started empty, the first
+  save after every launch read every row as new, stamped all of them *now*, and
+  uploaded the lot — over another device's newer edits if it had any.
+- **It is taken again when a sync has finished pulling.** What came down from the
+  server is not a change made here, and must not be stamped and sent straight back.
+- **A sync finishes by writing to the device without scheduling another sync.** It used
+  to finish with an ordinary save, which booked a sync, which finished with a save: one
+  edit, then a full download every four seconds for as long as the app stayed open.
+- **The profile is stamped only when it actually differs.** A new device used to stamp
+  its untouched, blank profile on its first save, making it newer than the real one on
+  the server — which it then replaced, coach and all.
+
+The recipes that ship are written into a new device dated 1 January 1970, so a copy that
+was edited on another device always outranks the stock one.
+
 **It never deletes by omission.** A device with nothing on it has nothing to push, so an
 empty phone cannot wipe a full server. That property is what makes a reinstall
 recoverable.
@@ -1294,7 +1319,7 @@ foods and recipes all used to behave.
 
 So every deletion leaves a **dated note** (`recipeGone`, `weightGone`, `foodGone`). The
 notes travel in the profile, so a second device honours them instead of pushing its copy
-back. Four rules:
+back. Five rules:
 
 - **Notes merge first and unconditionally**, before any row is judged. They are additive
   facts and not a rival version of the profile, so they do not wait on the profile's own
@@ -1306,6 +1331,10 @@ back. Four rules:
 - Weigh-ins and foods are removed from the server outright. Recipes are kept as a row
   flagged `deleted`, because a recipe that ships with the app has to be distinguishable
   from one that was never there.
+- **A note the server has not got is owed to it.** The profile normally goes up only
+  when this device's copy is the newer one. If another device changed the profile after
+  a deletion was made here, this device takes theirs — and then sends it back with its
+  own notes added, so the note is not stranded on the device that made it.
 
 Each list of notes is capped at 200, oldest first out.
 
@@ -1393,9 +1422,13 @@ sign-in, and the product lookup fails with a message.
 | `tools/build_recipes.mjs` → `tools/recipes.built.json` | Resolves keys and checks each recipe against the macros it claims. |
 | `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
 | `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
+| `tests/*.test.mjs` | The test suite, one file per area. See [Testing](#testing). |
+| `tests/lib.mjs` | What the tests share: opening the app, and the stand-in server that sync runs against. |
+| `package.json`, `package-lock.json` | Exist only so `npm install` fetches Playwright and `npm test` runs the suite. The app itself has no dependencies and no build. |
 
 `*.png` is git-ignored apart from `icon-*.png`, so test screenshots never get committed.
-`node_modules/` is ignored too; the tools expect Playwright to be installed alongside.
+`node_modules/` is ignored too; the tests and the recipe tools expect Playwright to be
+installed there, which `npm install` does.
 
 ## Deploying
 
@@ -1408,7 +1441,8 @@ setting that could not be read while writing this; that it is the root of `main`
 inferred from `index.html` and `.nojekyll` sitting there and from pushes to `main` going
 live. Confirm it under **Settings → Pages** before relying on it.
 
-Before pushing, **bump `APP_VERSION`** near the bottom of `index.html`. The format is
+Before pushing, **run `npm test`** (see [Testing](#testing)) and **bump `APP_VERSION`**
+near the bottom of `index.html`. The format is
 `YYYY.MM.DD-N` with `N` counting up across the life of the project. It is shown at the
 foot of the **Account & data** sheet, beside the address the page was served from, and
 again in lookup error messages. It is the only way anyone — including you — can tell
@@ -1619,44 +1653,70 @@ that restores one that went missing.
 
 ## Testing
 
-**There is no test suite in this repository, and that is the largest gap in it.**
+    npm install        # once: fetches Playwright
+    npx playwright install chromium    # once, unless a Chromium is already to hand
+    npm test
 
-Through development the app was checked with around twenty Playwright scripts — a
-regression pass over the main flows, and one script per feature covering navigation,
-water, recipes, the dishes, search, the keyboard layout, the ingredient editor, the coach
-fix, the supplement reader, and the sync merge including deletion and the recipe
-migration. They lived in a scratch directory on the machine doing the work, were never
-committed, and are gone. What they established is recorded in the commit messages, which
-are detailed and worth reading before changing anything they describe.
+A hundred and eighteen tests in nine files, about half a minute. On a machine that
+already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
+npm test`. Node 20 or later.
 
-What a replacement needs to do is not complicated, because the app has no build and its
-functions are globals:
+The app has no build and its functions are globals, so a test opens `index.html` in a
+real browser and calls the app's own code — nothing is reimplemented on the test side.
+Each test gets a fresh browser context, which is a fresh, empty device. The network is
+cut for all of them: nothing depends on Supabase, Open Food Facts or Google Fonts being
+up. **A test fails if the page throws anything at all**, whether or not its assertions
+passed.
 
-    import { chromium } from 'playwright';
-    const b = await chromium.launch();
-    const p = await b.newPage({ viewport: { width: 414, height: 896 } });
-    const errs = []; p.on('pageerror', e => errs.push(e.message));
-    await p.goto('file:///…/index.html');
-    // every function and the whole state object S are reachable:
-    const kj = await p.evaluate(() => dayEnergy(todayISO()).target);
+| File | Tests | Covers |
+|---|---|---|
+| `startup.test.mjs` | 8 | First launch; launching over a state with history; every tab and sub-tab drawing; a relaunch; the recipe-id migration; a missing shipped recipe being put back; charts not creating days; the storage keys. |
+| `sync.test.mjs` | 22 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device, recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
+| `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
+| `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
+| `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
+| `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
+| `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
+| `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
+| `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 
-Three practices are worth keeping, each learned from a bug that got through:
+**Sync is tested against a stand-in server**, `FakeServer` in `tests/lib.mjs`. It is
+enough of PostgREST to run the app's own `syncNow()` unmodified — select, upsert on the
+primary key, delete by filter — and it lives in the test process, so several pages can
+attach to it and each is a device on the same account. It keeps a log of every call,
+because most of what is worth asserting about a sync is what it sent.
+
+**One test is marked `todo`**: it describes behaviour the app does not yet have, runs,
+and is reported without failing the suite. It is the fault described first under
+[Unfinished](#unfinished). When that is fixed, delete the `todo` and the test becomes
+the proof.
+
+**Each fix has been checked to be guarded.** For eleven of the faults the suite exists
+to prevent, the fix was taken back out of `index.html` and the suite run: every one
+turned at least one test red.
+
+Practices worth keeping, each learned from a bug that got through:
 
 - **Test from a state that has history, not only from a fresh one.** A leftover line
   called `.forEach` on an object. It threw only once that object existed, which was
   after the first sync on the build that introduced it; every test started from an empty
   state and none could reach it. Users got a blank screen at launch.
-- **Stub `sbRest` to test sync.** Replace it in the page with a function over an
-  in-memory object and the whole merge runs for real, including a second "device".
-  That is how the deletion rules were found to be wrong in two places.
+- **Test what a sync sends, not only what ends up where.** For months every test of the
+  merge checked the final state on both devices, which was right, while each launch was
+  uploading every row and each sync was booking the next.
+- **A first run that passes proves little.** Break the code the test is about and see
+  it fail.
 - **Chromium is not Safari.** The one-page report passed every check and failed on
   every iPhone. Anything involving printing, the keyboard, fixed positioning or the
   camera needs a real device before it is believed.
 
-What cannot be checked without a phone: the camera, the barcode decoder against real
-packaging, the keyboard, and the label reader against a real photograph. The supplement
-reader in particular has been verified by replaying what the model should return, and
-by one real bottle.
+**What the suite does not cover**, and nothing short of a phone does: the camera, the
+barcode decoder against real packaging, the real keyboard (the tests fake the viewport
+it shrinks, which checks the arithmetic and the CSS and not iOS), the status-bar inset,
+the share sheet, and the label reader against a real photograph — the tests replay what
+the model returns, in the wire format the proxy relays, and do not call it. Nor does it
+touch the live Supabase project: the row-level security policies are checked by reading
+them, not by trying to break them.
 
 ## Traps
 
@@ -1670,9 +1730,13 @@ Safari and pull down to reload. **Do not tell anyone to delete the app from the 
 screen** — on iOS that erases its local storage, and for anyone not signed in that is
 everything. A small version check that offers a reload would end this; it is not built.
 
-**Sign in before anything else on a reinstall.** Setting up first stamps a new profile
-as newer than the server's, and it is pushed over the top. Rows survive; settings and
-coach history do not.
+**Sign in before anything else on a reinstall.** Signing in first is safe and tested:
+body, goal and coach all come back. Going through setup first creates a profile that is
+genuinely newer than the server's, and it is pushed over the top. Rows survive;
+settings and coach history do not. Still open — see [Unfinished](#unfinished).
+
+**Ending a sync with `save()` is an endless loop.** `save()` schedules a sync. Anything
+that runs as part of a sync must use `persist()`, which writes to the device and stops.
 
 **A throw during start-up is a blank app.** Migrations run before the first draw. If one
 throws, the page keeps every placeholder and shows no meals, and looks like data loss.
@@ -1700,22 +1764,26 @@ element ids. Prefixes here are short; check before adding one.
 
 Known and unresolved, roughly in order of how much they matter.
 
-**No tests in the repository.** Above.
+**Setting up before signing in, on a device that has never synced, replaces the
+settings on the server.** The profile that setup creates is a real change with a real
+timestamp, newer than the server's, so newest-wins sends it up: the body, the goal, the
+saved foods and the coach's history on the server are overwritten. Days, weigh-ins,
+foods and recipes are not touched. The first screen asks for sign-in before setup, so
+this takes skipping that screen. The fix is a rule — a device that has never completed a
+sync takes an existing server profile instead of offering its own — and it was left
+because it changes which copy wins, which is the owner's decision and not a bug fix.
+`tests/sync.test.mjs` has the test, marked `todo`.
 
 **No update mechanism.** Above.
 
-**Change tracking is not primed at launch.** Each save stamps a row as changed by
-comparing it with a snapshot of the previous save, and that snapshot starts empty when
-the page loads. So the first save after every launch stamps *every* row as changed now,
-and the next sync uploads all of them. On one device that is waste and nothing worse. On
-two it is a real hazard: a device that is opened offline, or edited in the moment before
-its launch sync returns, stamps its stale copies newer than the other device's real
-edits and wins. Priming the snapshot from the loaded state in `load()` would close it.
-The same mechanism is behind the reinstall trap.
-
 **The coach on the one active account reads off, with no target and no history.** It was
-on, with a base and one adjustment, until the day a start-up crash was fixed. Whether it
-was switched off by hand or reset by something is not known and was never confirmed.
+on, with a base and one adjustment, until the day a start-up crash was fixed. Nobody
+confirmed switching it off. The blank-profile fault described under [Sync](#sync)
+produces exactly this — an untouched new profile, coach off and empty, pushed over the
+real one the first time a freshly installed copy saved anything — and the app had been
+removed from the home screen and re-added not long before. That is the likely cause; it
+cannot be proven after the fact, and the history is not recoverable. Turning the coach
+back on starts it again.
 
 **`et_weights.src` is unused.** The column was added for a feature — tagging which scale
 a reading came from, after a comparison of an Evolt 360 scan against a Garmin scale —
@@ -1754,7 +1822,10 @@ from whoever owns the other app.
 ## How this document was checked
 
 This file was rewritten on 28 December 2026 against commit `6324f4d`, for a handover,
-and written to be audited. What stands behind each kind of claim:
+and written to be audited. It was revised the same day for build 85, which added the
+test suite and the sync fixes; [Testing](#testing), [Sync](#sync),
+[Unfinished](#unfinished) and this section describe that build. What stands behind each
+kind of claim:
 
 **Checked mechanically against the code** — sixty assertions, all passing, run with the
 page loaded in a browser so the figures are the app's own and not a reading of the
@@ -1772,9 +1843,13 @@ columns and primary keys, the policies on each, the migration list, the function
 with each function's sign-in setting, the deployed source of `claude-proxy`, and the row
 counts quoted.
 
-**Read in the source, not executed**: the merge and deletion rules in `syncNow()`, the
-coach's arithmetic, the water model, the Open Food Facts routing order, the report
-pipeline, and the start-up order.
+**Exercised by the test suite**, which is in the repository and can be re-run: the
+merge and deletion rules in `syncNow()` across two and three devices, the coach's
+arithmetic, the water model, the report pipeline and both PDFs, the label reader, the
+recipes and their editor, the food counts, and the start-up order.
+
+**Read in the source, not executed**: the Open Food Facts routing order, and the
+barcode decoder.
 
 **Carried over from the previous version of this file and spot-checked only.** The long
 technical sections — barcode decoding, the running and lifting energy model, the
@@ -1799,9 +1874,16 @@ wherever they appear:
   PDFs on iOS. Each was confirmed on a real device during development, by its owner, and
   not since.
 
-**Two faults this audit found and did not fix**, because the brief was the document:
-that no tests are in the repository, and that change tracking is not primed at launch.
-Both are under [Unfinished](#unfinished).
+**Two faults the first pass of this audit found**, and reported without fixing because
+the brief was the document: that no tests were in the repository, and that change
+tracking was not primed at launch. Both are now fixed. Writing the tests for the second
+turned up six more, five in the same code and one in the coach, all fixed in build 85 and all described under
+[Sync](#sync) or [Coach](#coach): the sync that booked itself forever, pulled rows being
+sent straight back, a blank profile overwriting the real one, the stock copy of a
+shipped recipe overwriting an edited one, a deletion note stranded on the device that
+made it, and the coach's one-off repair re-running against a base that was already
+right. One more was found and left, for the reason given under
+[Unfinished](#unfinished).
 
 ## Sources
 

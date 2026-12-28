@@ -8804,6 +8804,7 @@ function load(){
   }
   _foodCache = null;
   imported = (S.imported || []).map(function(l, i){ return parseFoodLine(l, 'i', i); }).filter(Boolean);
+  primeSnap();
 }
 function save(){
   _adapt = null;
@@ -9364,6 +9365,11 @@ function coachAccept(){
   if (c.history.length > 26) c.history.length = 26;
   c.target = p.next;
   c.last = todayISO();
+  /* A coach that starts here started from the resting base and has nothing to
+     repair. Without saying so, repairCoachSeed() took it for one seeded the old
+     way at the next launch and subtracted that day's training from a base
+     that never contained it. */
+  if (c.history.length === 1) c.seedFixed = 1;
   save(); renderAll();
   toast('Target set to ' + fmtE(p.next, true) + ' a day.');
 }
@@ -12269,6 +12275,7 @@ function stampRecipeIds(){
   (S.recipes || []).forEach(function(r){ if (!r.rid){ ridFor(r); dirty = true; } });
   if (dirty) save();
 }
+var SEEDED_AT = 1;
 function seedRecipes(){
   var have = {};
   (S.recipes || []).forEach(function(r){ if (r.bi) have[r.bi] = 1; });
@@ -12277,7 +12284,14 @@ function seedRecipes(){
     if (have[r.name]) return;
     var copy = JSON.parse(JSON.stringify(r));
     copy.bi = r.name;
+    /* Dated as old as a date can be, and entered in the snapshot as already
+       known. A seeded copy is the app's, not an edit: left to be stamped by
+       the save below it was newer than everything, and a new phone's pristine
+       copy overwrote a shipped recipe that had been changed on another. */
+    copy.rid = 'b:' + r.name;
+    copy.u = SEEDED_AT;
     S.recipes.push(copy);
+    if (_snap) _snap.recipes[copy.rid] = bodyOf(copy);
     dirty = true;
   });
   /* Written before the key existed: adopt them rather than shipping a second
@@ -14791,7 +14805,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.09.09-84';
+var APP_VERSION = '2026.12.28-85';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -15008,37 +15022,71 @@ function bodyOf(o){
    one row with one timestamp: a device that stamped its profile newer — a
    reinstall that went through setup before signing in — pushed its whole
    recipe list over the server's. They are rows now, like days and foods. */
+/* The profile no longer carries the recipe list, so editing a recipe does not
+   restamp the profile and a stale profile cannot carry recipes away. */
+function profileBody(){
+  return JSON.stringify({p:S.profile, fav:S.fav, recent:S.recent, runLast:S.runLast,
+                         coach:S.coach, recipeGone:S.recipeGone,
+                         weightGone:S.weightGone, foodGone:S.foodGone});
+}
+/* What every syncing row looks like right now, timestamps left out. A recipe
+   with no id yet is left out too: it gets one on the next save, and turning
+   up then is what marks it as new. */
+function snapOf(){
+  var n = {days:{}, weights:{}, foods:{}, recipes:{}, profile:''};
+  Object.keys(S.days || {}).forEach(function(d){ n.days[d] = bodyOf(S.days[d]); });
+  (S.weights || []).forEach(function(w){ n.weights[w.d] = bodyOf(w); });
+  (S.custom || []).forEach(function(f){ n.foods[f.name] = bodyOf(f); });
+  (S.recipes || []).forEach(function(r){ if (r.rid) n.recipes[r.rid] = bodyOf(r); });
+  n.profile = profileBody();
+  return n;
+}
+/* The snapshot has to describe the state as it was loaded, or there is nothing
+   to compare the first save against — and with nothing to compare against,
+   every row looked changed. The first save after every launch stamped the
+   whole diary as edited just now: all of it was uploaded again, and on a
+   second device, copies that had not been touched in weeks outranked edits
+   made that morning somewhere else. Called from load(), and again in a sync
+   once what the server sent has been taken in, because a row that was pulled
+   is not a row that was edited here. */
+function primeSnap(){ _snap = snapOf(); }
 function stampChanges(){
   var now = Date.now();
+  (S.recipes || []).forEach(function(r){ ridFor(r); });
   var prev = _snap || {days:{}, weights:{}, foods:{}, recipes:{}, profile:''};
-  var next = {days:{}, weights:{}, foods:{}, recipes:{}, profile:''};
+  var next = snapOf();
 
   Object.keys(S.days).forEach(function(d){
-    var b = bodyOf(S.days[d]); next.days[d] = b;
-    if (prev.days[d] !== b) S.days[d].u = now;
-    else if (!S.days[d].u) S.days[d].u = now;
+    if (prev.days[d] !== next.days[d] || !S.days[d].u) S.days[d].u = now;
   });
   (S.weights || []).forEach(function(w){
-    var b = bodyOf(w); next.weights[w.d] = b;
-    if (prev.weights[w.d] !== b || !w.u) w.u = now;
+    if (prev.weights[w.d] !== next.weights[w.d] || !w.u) w.u = now;
   });
   (S.custom || []).forEach(function(f){
-    var b = bodyOf(f); next.foods[f.name] = b;
-    if (prev.foods[f.name] !== b || !f.u) f.u = now;
+    if (prev.foods[f.name] !== next.foods[f.name] || !f.u) f.u = now;
   });
   (S.recipes || []).forEach(function(r){
-    var id = ridFor(r), b = bodyOf(r); next.recipes[id] = b;
-    if (prev.recipes[id] !== b || !r.u) r.u = now;
+    if (prev.recipes[r.rid] !== next.recipes[r.rid] || !r.u) r.u = now;
   });
-  /* The profile no longer carries the recipe list, so editing a recipe does
-     not restamp the profile and a stale profile cannot carry recipes away. */
-  var pb = JSON.stringify({p:S.profile, fav:S.fav, recent:S.recent, runLast:S.runLast,
-                           coach:S.coach, recipeGone:S.recipeGone,
-                           weightGone:S.weightGone, foodGone:S.foodGone});
-  next.profile = pb;
-  if (prev.profile !== pb) S.profileU = now;
-  else if (!S.profileU) S.profileU = now;
+  /* Only when it actually changed. It used to be stamped on the first save
+     whether it had or not, and on a new install the first save is the app
+     seeding its own recipes — so a blank profile nobody had touched was dated
+     that minute, outranked the real one on the server, and replaced it: body,
+     goal, coach and its history, on every new phone. A profile with no stamp
+     is older than any other, which is exactly what an untouched one should be. */
+  if (prev.profile !== next.profile) S.profileU = now;
   _snap = next;
+}
+/* Write the state down without calling it a change. save() stamps whatever
+   differs and books a sync, which is right for something the user did and
+   wrong for the end of a sync: the rows it pulled were stamped as edited here
+   and pushed straight back, and booking a sync from inside a sync meant one
+   edit set the app syncing every four seconds for as long as it stayed open. */
+function persist(){
+  _adapt = null;
+  primeSnap();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch(e){ toast('Storage is full — export a backup and clear old data.'); }
 }
 
 function tsOf(v){ return v ? new Date(v).getTime() : 0; }
@@ -15067,8 +15115,14 @@ function syncNow(){
        profile's own timestamp says — and they have to be known here, or a row
        this device still holds gets pushed back up before it learns it went. */
     var rp = (rProf[0] || {}).data || {};
+    /* A note made here that the server has not got is owed to it, whoever's
+       profile turns out to be the newer one. */
+    var owed = false;
     ['recipeGone', 'weightGone', 'foodGone'].forEach(function(gk){
       S[gk] = S[gk] || {};
+      Object.keys(S[gk]).forEach(function(k){
+        if (!(rp[gk] && rp[gk][k] >= S[gk][k])) owed = true;
+      });
       if (!rp[gk]) return;
       Object.keys(rp[gk]).forEach(function(k){
         if (!(S[gk][k] > rp[gk][k])) S[gk][k] = rp[gk][k];
@@ -15131,22 +15185,37 @@ function syncNow(){
         }
       });
     }
-    if (rProf.length && tsOf(rProf[0].updated_at) > (S.profileU || 0)){
+    var tookProfile = rProf.length && tsOf(rProf[0].updated_at) > (S.profileU || 0);
+    if (tookProfile){
       var d = rProf[0].data || {};
       if (d.p) S.profile = d.p;
       if (d.fav) S.fav = d.fav;
       if (d.recent) S.recent = d.recent;
       if (d.runLast) S.runLast = d.runLast;
-      /* Days pulled from another device can predate a nutrient here. */
-      S.ui.microFill = 0;
-      backfillMicros();
-      if (d.coach){ S.coach = d.coach; repairCoachSeed(); }
-      seedRecipes();
+      if (d.coach) S.coach = d.coach;
       S.profileU = tsOf(rProf[0].updated_at);
       /* A profile stored before the flag existed still describes a real body,
          and pulling it must not send a returning user back through setup. */
       if (+S.profile.wt > 0) S.profile.onboarded = true;
       pulled++;
+    }
+    /* The deletion notes ride in the profile, and the profile only goes up
+       when this copy is the newer. Taking the server's must not strand a note
+       it lacked: another device still holding that row would push it back. So
+       the merged profile — theirs, plus this device's notes — is sent on. */
+    if (owed && rProf.length && !((S.profileU || 0) > tsOf(rProf[0].updated_at)))
+      S.profileU = Date.now();
+    /* Everything above came from the server. From here on, a difference is a
+       change made on this device — so this is where the line is drawn. */
+    primeSnap();
+    if (tookProfile){
+      /* Days pulled from another device can predate a nutrient here, a coach
+         can carry the old seed, and a profile can arrive without the recipes
+         that ship. Each of these saves what it alters, and only that. */
+      S.ui.microFill = 0;
+      backfillMicros();
+      repairCoachSeed();
+      seedRecipes();
     }
 
     /* Push whatever is newer here than there. */
@@ -15232,7 +15301,7 @@ function syncNow(){
         updated_at:new Date(S.profileU || Date.now()).toISOString()}]}));
     }
     return Promise.all(jobs).then(function(){
-      S.lastSync = Date.now(); save(); _foodCache = null;
+      S.lastSync = Date.now(); persist(); _foodCache = null;
       renderAll(); renderSync();
       return {pulled:pulled, pushed:pushed};
     });
