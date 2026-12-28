@@ -10921,6 +10921,28 @@ function walkKcalMin(secPerKm, kg, grade){
 }
 function exKcalMin(met, kg){ return Math.max(met - 1, 0) * 3.5 * kg / 200; }
 
+/* How much of what a climb cost comes back on the way down, by gradient. The
+   ACSM equation prices the climb and has nothing to say about descents, so a
+   loop was charged for every metre up as if you had finished on top of it.
+   The curve is Minetti's (2002, net J/kg/m, treadmill, -45% to +45%): nearly
+   all of it returns on gentle ground, about 60% at a 10% grade, a third at 20%.
+   Lemire (2021) measured rather more than that coming back. */
+function descentShare(i){
+  if (!(i > 0)) return 1;
+  i = Math.min(i, 0.45);
+  function net(x){
+    return ((((155.4 * x - 30.4) * x - 43.3) * x + 46.3) * x + 19.5) * x;     // over flat
+  }
+  return Math.min(Math.max(-net(-i) / net(i), 0), 1);
+}
+/* What each metre of climb on the watch is charged at: 1 finishing at the top,
+   less if you came back down. Only the total is known, not how steep the
+   hills were, so a third of the run is taken as up, a third down and the rest
+   flat. That split is a judgement. */
+function climbShare(gain, km, upOnly){
+  if (upOnly || !(km > 0)) return 1;
+  return 1 - descentShare(gain * 3 / (km * 1000));
+}
 function blockKj(b){
   var kg = bodyKg(), kcal = 0;
   if (b.kind === 'run')  kcal = runKcalMin(b.pace, kg, b.grade) * b.mins;
@@ -11003,7 +11025,7 @@ function runVal(id, dflt){
    or a rep count is worth offering again; a distance is not, because it
    overrides whatever is typed above it. So these are held only while a session
    is being filled in, never in S, and any an older build saved are ignored. */
-var MEASURED = /\.(actual|actualt|gain)$/;
+var MEASURED = /\.(actual|actualt|gain|fin)$/;
 var runMeasured = {};
 function saved(k, dflt){
   var s = MEASURED.test(k) ? runMeasured : S.runLast || {};
@@ -11022,6 +11044,11 @@ function toggle(id, attr, opts, cur){
 }
 function sub(t){ return '<div class="eyebrow" style="margin-top:22px">' + t + '</div>'; }
 
+function finishToggle(cur){
+  return '<div id="rf-fin-row" hidden>' + sub('After the climb') +
+    toggle('fin', 'fin', [['back','Came back down'],['up','Uphill only']], cur) + '</div>';
+}
+
 /* Run is the default and stays deliberately thin: how long, how fast. The
    Workout toggle opens the structured plan — warm up, interval, what happens
    between them, cool down. */
@@ -11035,7 +11062,8 @@ function renderRunFields(){
       fld('gain', 'Elevation gain, m', 'number', saved('run.gain', '')) + '</div>' +
       '<div class="grid2">' +
       fld('actual', 'Recorded km', 'number', saved('run.actual', '')) +
-      fld('actualt', 'Recorded time, h:mm:ss', 'text', saved('run.actualt', '')) + '</div>';
+      fld('actualt', 'Recorded time, h:mm:ss', 'text', saved('run.actualt', '')) + '</div>' +
+      finishToggle(saved('run.fin', 'back'));
     var onS = saved('run.strides', '0') === '1';
     html += toggle('str-tog', 'str', [['0','No strides'],['1','+ Strides']], onS ? '1' : '0') +
       '<div id="rf-str-fields"' + (onS ? '' : ' hidden') + '><div class="grid3">' +
@@ -11095,6 +11123,7 @@ function renderRunFields(){
         fld('actual', 'Distance, km', 'number', saved('wo.actual', '')) +
         fld('actualt', 'Time, h:mm:ss', 'text', saved('wo.actualt', '')) +
         fld('gain', 'Elevation gain, m', 'number', saved('wo.gain', '')) + '</div>' +
+      finishToggle(saved('wo.fin', 'back')) +
       '<p class="hint">Optional, and worth filling in.</p>';
   }
 
@@ -11130,16 +11159,12 @@ function buildRun(){
   var t = runType(), blocks = [], name = RUN_NAMES[t] || 'Run', parts = [];
   if (t === 'other') return {type:t, name:name, blocks:[], kj:0, epoc:0,
     mins:0, km:0, planned:0, plannedMin:0, gap:null, over:null, summary:''};
-  function grade(km){
-    var gm = parseFloat(runVal('gain', '')) || 0;
-    return km > 0 ? gm / (km * 1000) : 0;
-  }
 
   if (t === 'run'){
     var mins = parseFloat(runVal('dur', 0)) || 0;
     var pace = parsePace(runVal('pace', '5:30'));
     var km = pace ? mins * 60 / pace : 0;
-    blocks.push({kind:'run', label:'Run', mins:mins, km:km, pace:pace, grade:grade(km)});
+    blocks.push({kind:'run', label:'Run', mins:mins, km:km, pace:pace, grade:0});
     parts.push(Math.round(mins) + ' min @ ' + fmtPace(pace));
     if (el('rf-str-tog') && el('rf-str-tog').querySelector('[aria-pressed="true"]').dataset.str === '1'){
       var n = parseFloat(runVal('strn', 6)) || 0;
@@ -11241,6 +11266,19 @@ function buildRun(){
     if (cd) parts.push(Math.round(cd) + ' min c/d');
   }
 
+  /* The climb is typed for the whole session, so it is spread over the running
+     in it, reps and jogs alike. Walks and carries are taken as flat. */
+  var actual = parseFloat(runVal('actual', '')) || 0;
+  var gain = t === 'run' || t === 'wo' ? Math.max(parseFloat(runVal('gain', '')) || 0, 0) : 0;
+  var hilly = blocks.filter(function(b){ return b.kind === 'run' && b.km > 0; });
+  function sumKm(a){ return a.reduce(function(n, b){ return n + (b.km || 0); }, 0); }
+  if (gain && hilly.length){
+    var fin = el('rf-fin') && el('rf-fin').querySelector('[aria-pressed="true"]');
+    var paid = gain * climbShare(gain, actual || sumKm(blocks), fin && fin.dataset.fin === 'up');
+    var slope = paid / (sumKm(hilly) * 1000);
+    hilly.forEach(function(b){ b.grade = slope; });
+  }
+
   var kj = 0, mins2 = 0, km2 = 0;
   blocks.forEach(function(b){ b.kj = blockKj(b); kj += b.kj; mins2 += b.mins || 0; km2 += b.km || 0; });
 
@@ -11250,7 +11288,6 @@ function buildRun(){
      scaled down to the distance that was: net running cost is near enough
      proportional to distance, and ground nobody covered costs nothing. Either
      way the note under the total says what was done. */
-  var actual = parseFloat(runVal('actual', '')) || 0;
   var actualMin = (parsePace(runVal('actualt', '')) || 0) / 60;
   var planned = km2, plannedMin = mins2, gap = null, over = null;
   if (actual > 0 || actualMin > 0){
@@ -11302,12 +11339,14 @@ function buildRun(){
     if (actualMin > 0) mins2 = actualMin;
   }
 
+  var climb = blocks.reduce(function(n, b){
+    return n + (b.grade ? b.kj - blockKj({kind:b.kind, mins:b.mins, pace:b.pace, grade:0}) : 0); }, 0);
   var epocOn = el('rf-epoc') &&
                el('rf-epoc').querySelector('[aria-pressed="true"]').dataset.epoc === '1';
   var epocKj = epocOn ? kj * 0.06 : 0;
   return {type:t, name:name, blocks:blocks, kj:kj + epocKj, epoc:epocKj,
           mins:mins2, km:km2, planned:planned, plannedMin:plannedMin,
-          gap:gap, over:over, summary:parts.join(' · ')};
+          climb:climb, gap:gap, over:over, summary:parts.join(' · ')};
 }
 
 function updateRun(){
@@ -11323,6 +11362,7 @@ function updateRun(){
   el('run-breakdown').innerHTML = r.blocks.filter(function(b){ return b.mins > 0; }).map(function(b){
     return coLine(esc(b.label), '', fmtE(b.kj));
   }).join('') + (r.epoc ? coLine('Afterburn', '', fmtE(r.epoc)) : '');
+  if (el('rf-fin-row')) el('rf-fin-row').hidden = !(parseFloat(runVal('gain', '')) > 0);
   /* One line would only say the number at the top again. */
   if (el('run-breakdown').children.length < 2) el('run-breakdown').innerHTML = '';
   /* One statement, both directions: what the device saw, what the plan
@@ -11353,6 +11393,9 @@ function updateRun(){
         'means a rep or warm-up pace was a touch off.';
     recon += '<br>';
   }
+  if (r.climb > 0) recon += 'The climb adds ' + fmtE(r.climb, true) +
+    (el('rf-fin').querySelector('[aria-pressed="true"]').dataset.fin === 'up'
+      ? '.' : ', after what the way down gives back.') + '<br>';
   /* The note explains the arithmetic that was actually used, which is not the
      same arithmetic for a session with no running in it. */
   var tt = runType();
@@ -11378,6 +11421,7 @@ function saveRunLast(){
   });
   Array.prototype.forEach.call(el('run-fields').querySelectorAll('.seg'), function(sg){
     var on = sg.querySelector('[aria-pressed="true"]'); if (!on) return;
+    if (sg.id === 'rf-fin'){ runMeasured[t + '.fin'] = on.dataset.fin; return; }
     var k = sg.id === 'rf-epoc' ? 'epoc'
           : sg.id === 'rf-unit' ? t + '.unit'
           : sg.id === 'rf-between' ? t + '.between'
@@ -16745,6 +16789,8 @@ function bind(){
     var s = ev.target.closest('[data-str]');
     if (s){ press('rf-str-tog', 'str', s.dataset.str);
       el('rf-str-fields').hidden = s.dataset.str !== '1'; updateRun(); return; }
+    var fn = ev.target.closest('[data-fin]');
+    if (fn){ press('rf-fin', 'fin', fn.dataset.fin); updateRun(); return; }
     var lm = ev.target.closest('[data-lmet]');
     if (lm){ press('rf-lmet', 'lmet', lm.dataset.lmet); saveRunLast(); updateRun(); return; }
     var hm = ev.target.closest('[data-hmet]');

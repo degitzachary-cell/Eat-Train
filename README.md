@@ -820,6 +820,14 @@ speed-independent on the flat. Pace changes how long you are out there far more 
 it changes what a kilometre costs. Elevation is where a session really departs from
 that, which is why gain is an input.
 
+The ACSM equation prices the climb and says nothing about the way down, so a climb comes
+with a question: **Came back down** (the default) or **Uphill only**, for a treadmill or a
+run that finished at the top. Coming back down returns part of the climb's cost, by
+gradient, off Minetti's 2002 curve: nearly all of it on gentle ground, about 60% at 10%, a
+third at 20%. Only the total climb is known, so `climbShare()` takes a third of the distance
+as up, a third as down and the rest flat, which is a judgement. The climb is spread over the
+running in the session, interval reps and jogs included. Walks between sets count as flat.
+
 A compromised block takes the shape you actually use: seconds per set, **sets per gap**,
 and an optional **walk after each set**. Two 40-second carries with a 20-second walk
 after each is `40` sec × `2` sets, walk `20`. The sets are paused-belt time and earn no
@@ -832,7 +840,7 @@ what the plan describes becomes its own block, priced at the pace those leftover
 minutes and kilometres imply — walking if that is what it works out to, standing if no
 ground was covered. When the plan covers *more* ground than was recorded, the running
 is scaled down to the recorded distance, and the note under the total says how much came
-off. Any climb is kept whole. Recorded time is read as `h:mm:ss`, `mm:ss` or plain minutes.
+off. Any climb is kept in full. Recorded time is read as `h:mm:ss`, `mm:ss` or plain minutes.
 
 Afterburn (EPOC) is an optional flat 6%, off by default. It is real after hard
 sessions but too variable to state precisely, so it is a labelled choice rather than
@@ -1894,7 +1902,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-Two hundred and thirty-one tests in nineteen files, about half a minute. On a machine that
+Two hundred and thirty-five tests in nineteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1912,7 +1920,7 @@ passed.
 | `coach.test.mjs` | 17 | The target arithmetic, macros, what you ate being allowed for, half-logged days, odd weigh-ins, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 20 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
-| `sessions.test.mjs` | 12 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
+| `sessions.test.mjs` | 16 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `training.test.mjs` | 3 | The session form: the last pace offered again, and the last recorded distance, time and elevation not. |
 | `midnight.test.mjs` | 3 | The app left open past midnight: today moving on, a past day staying put, and a sheet that points at an entry holding the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
