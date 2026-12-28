@@ -55,6 +55,38 @@ select refused('a blank name', $$select et_choose_coach('c0000000-0000-0000-0000
 select refused('a coach who does not exist', $$select et_choose_coach('c0000000-0000-0000-0000-000000000099','One')$$);
 select ok('choosing works', et_choose_coach('c0000000-0000-0000-0000-00000000000a',' One ')->'mine'->>'as' = 'One');
 
+select ok('it is a request until accepted', et_coach_state()->'mine'->'accepted' = 'false'::jsonb);
+select refused('a person accepts themselves', $$select et_answer_person('00000000-0000-0000-0000-000000000001', true)$$);
+
+select be('0b');
+select refused('another coach accepts', $$select et_answer_person('00000000-0000-0000-0000-000000000001', true)$$);
+select refused('another coach declines', $$select et_answer_person('00000000-0000-0000-0000-000000000001', false)$$);
+select ok('nobody is waiting on another coach', et_coach_state()->'waiting' = '0'::jsonb);
+
+select be('0a');
+select ok('one waiting', et_coach_state()->'waiting' = '1'::jsonb);
+select ok('a request is a name and an address', et_coach_people()->0->>'name' = 'One'
+  and et_coach_people()->0->>'email' = 'one@example.com' and et_coach_people()->0->'accepted' = 'false'::jsonb);
+select ok('and nothing from the diary', et_coach_people()->0->'kg' = 'null'::jsonb
+  and et_coach_people()->0->'logged' = '[]'::jsonb);
+select refused('reading before accepting', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
+select refused('an answer that is neither', $$select et_answer_person('00000000-0000-0000-0000-000000000001', null)$$);
+select refused('accepting someone who never asked', $$select et_answer_person('00000000-0000-0000-0000-000000000002', true)$$);
+select ok('declining clears it', et_answer_person('00000000-0000-0000-0000-000000000001', false) = '[]'::jsonb);
+select refused('accepting after declining', $$select et_answer_person('00000000-0000-0000-0000-000000000001', true)$$);
+
+select be('01');
+select ok('the person is free to choose again', et_coach_state()->'mine' = 'null'::jsonb);
+select et_choose_coach('c0000000-0000-0000-0000-00000000000a', 'One');
+
+select be('0a');
+select ok('accepting works', et_answer_person('00000000-0000-0000-0000-000000000001', true)->0->'accepted' = 'true'::jsonb);
+select ok('nobody left waiting', et_coach_state()->'waiting' = '0'::jsonb);
+select refused('declining someone already accepted', $$select et_answer_person('00000000-0000-0000-0000-000000000001', false)$$);
+select be('01');
+select ok('a new name keeps the acceptance',
+  et_choose_coach('c0000000-0000-0000-0000-00000000000a', 'Uno')->'mine'->'accepted' = 'true'::jsonb);
+
 select be('0a');
 select ok('the coach has one person', jsonb_array_length(et_coach_people()) = 1);
 select ok('days with nothing in them do not count', jsonb_array_length(et_coach_people()->0->'logged') = 2);
@@ -81,6 +113,8 @@ select et_choose_coach('c0000000-0000-0000-0000-00000000000b', 'One');
 select be('0a');
 select refused('the old coach after a change', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
 select be('0b');
+select refused('the new coach before accepting', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
+select et_answer_person('00000000-0000-0000-0000-000000000001', true);
 select ok('the new coach can', et_coach_person('00000000-0000-0000-0000-000000000001') is not null);
 select be('01');
 select ok('stopping works', et_choose_coach(null)->'mine' = 'null'::jsonb);
@@ -93,4 +127,5 @@ reset role; set role anon;
 select refused('state, signed out', 'select et_coach_state()');
 select refused('people, signed out', 'select et_coach_people()');
 select refused('person, signed out', $$select et_coach_person('00000000-0000-0000-0000-000000000001')$$);
+select refused('answer, signed out', $$select et_answer_person('00000000-0000-0000-0000-000000000001', true)$$);
 select refused('choose, signed out', $$select et_choose_coach(null)$$);

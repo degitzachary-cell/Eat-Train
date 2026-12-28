@@ -1131,12 +1131,18 @@ A person, as opposed to the weekly adjustment above, which is also called the co
 
 **Choosing one.** Setup ends with a list of coaches by name, and the same list is on
 **Me → You** for anyone already set up. Picking a name shares nothing. The app then asks
-for your name, says what that coach will see, and shares when you press the button that
-says so. One coach each. **Stop sharing** is in the same place and takes effect at once,
-because the server checks on every read. It needs an account: someone setting up without
+for your name, says what that coach will see, and sends them a request when you press
+**Ask**. One coach each. You can cancel the request, or stop sharing later, in the same
+place. Either takes effect at once, because the server checks on every read. It needs an account: someone setting up without
 one is offered sign-in, and is brought back to the question afterwards.
 
-**What a coach sees.** Name, email, body details, all weigh-ins, and the last 90 days of
+**The coach accepts.** Until they do, they see your name and email and nothing else: the
+server refuses the rest. The request is a card at the top of their list with **Accept** and
+**Decline**, a count on their Coaching switch, and a notification if one of their devices
+has them on. Declining removes the request, and you can ask again or pick someone else.
+Changing coach needs the new one to accept.
+
+**What a coach sees after accepting.** Name, email, body details, all weigh-ins, and the last 90 days of
 diary. Not saved foods, recipes or searches. They can read it and not change it.
 
 **The coach's side.** An account the server knows as a coach gets a **My diary /
@@ -1173,8 +1179,9 @@ or the weigh-in form.
 - **They belong to the device.** Turning them on on a phone does not make a laptop ring.
   Signing out turns them off.
 - **No weights or food on the lock screen.** The only personal thing shown is a name, to a coach.
-- **A coach hears when someone picks them**, on any device signed in to their coach account with
-  reminders on. A tap opens their list of people.
+- **A coach hears when someone asks for them**, on any device signed in to their coach account
+  with reminders on. A tap opens their list, with the request at the top. A coach can turn
+  notifications on from that list, which sets no meal times.
 
 ## Recipes
 
@@ -1590,7 +1597,7 @@ sign-in, and the product lookup fails with a message.
 | `tools/foodmap.json` | Pins each ingredient phrase in `recipes.json` to a public food key. |
 | `tools/build_recipes.mjs` → `tools/recipes.built.json` | Resolves keys and checks each recipe against the macros it claims. |
 | `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
-| `tools/db/coaches.sql` | The coach tables and functions, as applied to Supabase. `coaches.test.sh` beside it runs them on a throwaway Postgres and tries to get past them. |
+| `tools/db/coaches.sql`, `tools/db/coaches_accept.sql` | The coach tables and functions, then the step where a coach accepts, as applied to Supabase. `coaches.test.sh` beside them runs both on a throwaway Postgres and tries to get past them. |
 | `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
 | `tools/edge/et-push.ts`, `tools/sql/et_push.sql`, `tools/sql/et_push_coach.sql` | Reminders: the function that sends them, and its tables, schedule and coach trigger. Same rule: the live copies are in Supabase. |
 | `tests/*.test.mjs` | The test suite, one file per area. See [Testing](#testing). |
@@ -1680,11 +1687,13 @@ update, delete — each on `user_id = auth.uid()`. The effect is the same; the f
 differs because it was written later.
 
 `et_coaches` (`id`, `email`, `name`) and `et_coach_links` (`user_id`, `coach_id`, `name`,
-`since`) have no policies and no grants. They are reached only through four functions:
-`et_coach_state`, `et_choose_coach`, `et_coach_people` and `et_coach_person`.
+`since`, `accepted_at`) have no policies and no grants. A link with no `accepted_at` is a
+request. They are reached only through five functions: `et_coach_state`, `et_choose_coach`,
+`et_coach_people`, `et_answer_person` and `et_coach_person`.
 
 Migrations that belong to TrueCount: `eat_train_initial` (18 August 2026),
-`et_weights_add_src` (23 August), `et_recipes` (7 September), `et_coaches` (`tools/db/coaches.sql`). Every other migration in
+`et_weights_add_src` (23 August), `et_recipes` (7 September), `et_coaches` (`tools/db/coaches.sql`), `et_coach_accept`
+(`tools/db/coaches_accept.sql`). Every other migration in
 the project belongs to the other app.
 
 As this was written there were two accounts, one of them in use: 13 days, 6 weigh-ins,
@@ -1874,7 +1883,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-Two hundred and twenty-six tests in nineteen files, about half a minute. On a machine that
+Two hundred and twenty-nine tests in nineteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1899,13 +1908,13 @@ passed.
 | `week.test.mjs` | 10 | The week planner: moving a day, the floors, spreading an overshoot, repeating, and past weeks keeping their plan. |
 | `label.test.mjs` | 19 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one, and several looks being merged. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
-| `coaching.test.mjs` | 8 | Choosing a coach in setup and under Me, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
+| `coaching.test.mjs` | 10 | Asking for a coach in setup and under Me, the coach accepting and declining, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
 | `newfood.test.mjs` | 21 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, late answers after closing, the sweep, and the check against the macros. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 | `update.test.mjs` | 8 | Opening with the site unreachable, a new build being offered and taken, a broken build being replaced, and bad responses never replacing the held copy. Runs against a small local web server, because a service worker needs a real address. |
 | `weighin.test.mjs` | 5 | The weigh-in form questioning a figure that looks like a slipped digit, once, and leaving ordinary ones alone. |
-| `push.test.mjs` | 13 | Reminders: what turning them on, changing them and signing out send; a refused permission; a phone that changed its address; and what a push and a tap do. The push service is a stand-in. |
+| `push.test.mjs` | 14 | Reminders: what turning them on, changing them and signing out send; a refused permission; a phone that changed its address; and what a push and a tap do. The push service is a stand-in. |
 
 **Sync is tested against a stand-in server**, `FakeServer` in `tests/lib.mjs`. It is
 enough of PostgREST to run the app's own `syncNow()` unmodified — select, upsert on the

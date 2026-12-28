@@ -3,7 +3,7 @@
 //
 //   GET                         the public signing key a phone subscribes with
 //   POST with x-cron-secret     send whatever is due (the schedule, every 5 min)
-//   POST {joined} with the same  tell a coach that somebody picked them
+//   POST {joined} with the same  tell a coach that somebody is asking for them
 //   POST {endpoint} signed in   send a test to one of the caller's own devices
 //
 // JWT verification must be OFF: the schedule has no user, and the test route
@@ -55,7 +55,7 @@ const WORDS: Record<string, { title: string; body: string }> = {
   lunch: { title: "Lunch", body: "Not logged yet. Tap to add it." },
   dinner: { title: "Dinner", body: "Not logged yet. Tap to add it." },
   weigh: { title: "Weigh in", body: "Tap to enter today's weight." },
-  joined: { title: "New person", body: "Someone picked you as their coach." },
+  joined: { title: "Coach request", body: "Someone wants you as their coach. Tap to answer." },
   test: { title: "Reminders are on", body: "They'll look like this." },
 };
 
@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
       const due: Target[] = joined
         ? (await db(`et_push?select=endpoint,p256dh,auth&user_id=eq.${encodeURIComponent(joined.coach)}`))
           .map((r: Target) => ({ ...r, kind: "joined",
-            body: joined.name ? `${joined.name} picked you as their coach.` : undefined }))
+            body: joined.name ? `${joined.name} wants you as their coach. Tap to answer.` : undefined }))
         : await db("rpc/et_push_due", "POST", {});
       // One bad address must not cost everyone after it their reminder.
       const done = await Promise.allSettled(due.map((t) => send(t, c)));
