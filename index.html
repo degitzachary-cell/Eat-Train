@@ -10885,11 +10885,18 @@ function showPane(){
 }
 var EX_METS = [['Bodyweight strength',5.0],['Heavy strength',6.0],['Core',3.8],
                ['Plyometrics',8.0],['Burpees',8.0],['Kettlebell',9.8]];
-/* Compendium of Physical Activities values. Resistance training runs 3.5 for
-   light effort to 6.0 for a hard compound session; a circuit that keeps the
+/* Compendium of Physical Activities values. A general session of several
+   exercises, 8 to 15 reps, rests included, is 3.5, so that is the default. Its
+   5.0 is for squats and deadlifts, and 6.0 for vigorous lifting. A circuit that keeps the
    heart rate up sits between 7.2 and 10, which is the range a Hyrox or a
    station workout actually lives in. */
-var LIFT_METS = [['light','Light',3.5],['moderate','Moderate',5.0],['heavy','Heavy',6.0]];
+var LIFT_METS = [['normal','Normal',3.5],['hard','Hard',5.0],['heavy','Very hard',6.0]];
+/* The choice is remembered between sessions, and until build 95 the first two
+   were called light and moderate. Both now open on the default. */
+function liftEffort(){
+  var id = saved('lift.effort', 'normal');
+  return LIFT_METS.some(function(m){ return m[0] === id; }) ? id : 'normal';
+}
 var HYB_METS  = [['moderate','Moderate',7.2],['hard','Hard',8.5],['allout','All out',10.0]];
 function metOf(table, id){
   for (var i = 0; i < table.length; i++) if (table[i][0] === id) return table[i][2];
@@ -11000,7 +11007,9 @@ function renderRunFields(){
       fld('lmin', 'Minutes', 'number', saved('lift.lmin', '50')) + '</div>' +
       sub('Effort') +
       toggle('lmet', 'lmet', LIFT_METS.map(function(m){ return [m[0], m[1]]; }),
-             saved('lift.effort', 'moderate')) +
+             liftEffort()) +
+      '<p class="hint">Normal is sets with rests between. Hard is mostly squats and deadlifts. Very hard is ' +
+      'heavy work with little rest.</p>' +
       '<p class="hint">Log what you lifted underneath — that is for watching the numbers move.</p>';
   }
 
@@ -11050,9 +11059,10 @@ function buildRun(){
   if (t === 'lift'){
     var lm = parseFloat(runVal('lmin', 0)) || 0;
     var lsel = el('rf-lmet') && el('rf-lmet').querySelector('[aria-pressed="true"]');
-    var lid = lsel ? lsel.dataset.lmet : 'moderate';
+    var lid = lsel ? lsel.dataset.lmet : 'normal';
+    var lname = LIFT_METS.filter(function(m){ return m[0] === lid; })[0][1].toLowerCase();
     blocks.push({kind:'ex', label:'Lifting', mins:lm, km:0, met:metOf(LIFT_METS, lid)});
-    parts.push(Math.round(lm) + ' min, ' + lid + ' effort');
+    parts.push(Math.round(lm) + ' min, ' + lname + ' effort');
   }
 
   if (t === 'hyb'){
@@ -11488,8 +11498,8 @@ var EXPLAIN = {
       var comp = '<p>A <strong>compromised</strong> recovery puts a strength or plyometric effort ' +
         'between reps instead of a rest, priced by MET for its duration. The sets are paused-belt ' +
         'time and earn no distance; the walk after each one runs on the belt and does.</p>';
-      var lift = '<p><strong>Strength</strong> is priced by MET for the time under the bar — 3.5, 5.0 ' +
-        'and 6.0 for light, moderate and heavy, from the Compendium of Physical Activities. The sets ' +
+      var lift = '<p><strong>Strength</strong> is priced by MET for the whole session, rests included — 3.5 ' +
+        'for a normal one, 5.0 for hard and 6.0 for very hard, from the Compendium of Physical Activities. The sets ' +
         'you log underneath are for watching the numbers move; their cost is already in the session, ' +
         'so adding them does not change your budget.</p>';
       var hyb = '<p>A <strong>hybrid</strong> — a Hyrox, a circuit — is two things at once, and the ' +

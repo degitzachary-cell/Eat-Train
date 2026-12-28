@@ -92,3 +92,21 @@ app('an activity already in the diary keeps its numbers', async ({ open }) => {
     return dayNetSteps(DAY);
   }), 15000);
 });
+
+app('lifting opens on the general-session price, and hard work still costs more', async ({ open }) => {
+  const page = await open();
+  const lift = effort => page.evaluate(effort => {
+    document.querySelectorAll('#run-type button').forEach(b => b.setAttribute('aria-pressed', b.dataset.rt === 'lift'));
+    S.runLast = effort ? { 'lift.effort': effort } : {};
+    renderModes(); showPane(); renderRunFields();
+    el('rf-lmin').value = 60;
+    const r = buildRun();
+    return { net: r.kj / 4.184 / (3.5 * bodyKg() / 200 * 60), summary: r.summary };
+  }, effort);
+  const fresh = await lift();
+  near(fresh.net, 2.5, 0.001, '3.5 METs, less the one resting');
+  assert.equal(fresh.summary, '60 min, normal effort');
+  near((await lift('hard')).net, 4, 0.001, 'hard is 5');
+  near((await lift('heavy')).net, 5, 0.001, 'very hard is 6');
+  near((await lift('moderate')).net, 2.5, 0.001, 'a remembered moderate opens on the new default');
+});

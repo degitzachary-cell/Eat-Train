@@ -745,8 +745,9 @@ a recovery, priced by MET for its duration. Every field is remembered per mode.
 
 ### Lifting
 
-**Strength** is minutes and an effort — light, moderate, heavy — priced at 3.5, 5.0 and
-6.0 METs from the Compendium of Physical Activities. Underneath it, the sets: exercise,
+**Strength** is minutes and an effort — normal, hard, very hard — priced at 3.5, 5.0 and
+6.0 METs from the Compendium of Physical Activities. Its 3.5 is a general session with
+rests, which is why that is the default; its 5.0 is for squats and deadlifts. Underneath it, the sets: exercise,
 sets, reps, kilograms. Those are kept so you can watch the numbers move and do not touch
 your budget, because the time under the bar has already been paid for above them.
 
@@ -1797,7 +1798,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and seventy-four tests in fifteen files, about half a minute. On a machine that
+A hundred and seventy-five tests in fifteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1815,7 +1816,7 @@ passed.
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
-| `training.test.mjs` | 8 | Entering a session: recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
+| `training.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
