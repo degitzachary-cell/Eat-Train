@@ -1143,12 +1143,23 @@ has them on. Declining removes the request, and you can ask again or pick someon
 Changing coach needs the new one to accept.
 
 **What a coach sees after accepting.** Name, email, body details, all weigh-ins, and the last 90 days of
-diary. Not saved foods, recipes or searches. They can read it and not change it.
+diary. Not saved foods, recipes or searches. They cannot change any of it.
+
+**What a coach decides.** Seven settings, under *Settings* on the person's page: the goal,
+protein, fat, fuel around training, fixed or weekly targets, the resting rate model, and
+measured expenditure. Nothing is locked until the coach saves. After that the person sees
+"Set by" and the coach's name, and cannot change them. The weekly check-in, the week plan
+and daily activity stay with the person. When sharing stops the values stay and the
+controls unlock.
+
+The server keeps them on the link, and never writes to the person's profile, which is one
+row where the last write wins. Their app copies them in when it opens, comes to the front or
+syncs. So a change arrives when they next open the app, and the coach's page shows it at once.
 
 **The coach's side.** An account the server knows as a coach gets a **My diary /
 Coaching** switch in the header, and nobody else does. Coaching lists their people, with
 how many of the last seven days each logged and when they last did. Opening one gives an
-*Overview* of the last seven full days, the *Diary* a day at a time, and the *Report*.
+*Overview* of the last seven full days, the *Diary* a day at a time, the *Report*, and *Settings*.
 Energy is in the coach's own unit, except in the report, which is always in Calories.
 
 **Two safeguards in the page.** The energy model and the report read the global `S`, so
@@ -1597,7 +1608,7 @@ sign-in, and the product lookup fails with a message.
 | `tools/foodmap.json` | Pins each ingredient phrase in `recipes.json` to a public food key. |
 | `tools/build_recipes.mjs` → `tools/recipes.built.json` | Resolves keys and checks each recipe against the macros it claims. |
 | `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
-| `tools/db/coaches.sql`, `tools/db/coaches_accept.sql` | The coach tables and functions, then the step where a coach accepts, as applied to Supabase. `coaches.test.sh` beside them runs both on a throwaway Postgres and tries to get past them. |
+| `tools/db/coaches.sql`, `coaches_accept.sql`, `coaches_settings.sql` | The coach tables and functions, the step where a coach accepts, and what a coach sets, as applied to Supabase, in that order. `coaches.test.sh` beside them runs all three on a throwaway Postgres and tries to get past them. |
 | `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
 | `tools/edge/et-push.ts`, `tools/sql/et_push.sql`, `tools/sql/et_push_coach.sql` | Reminders: the function that sends them, and its tables, schedule and coach trigger. Same rule: the live copies are in Supabase. |
 | `tests/*.test.mjs` | The test suite, one file per area. See [Testing](#testing). |
@@ -1687,13 +1698,13 @@ update, delete — each on `user_id = auth.uid()`. The effect is the same; the f
 differs because it was written later.
 
 `et_coaches` (`id`, `email`, `name`) and `et_coach_links` (`user_id`, `coach_id`, `name`,
-`since`, `accepted_at`) have no policies and no grants. A link with no `accepted_at` is a
-request. They are reached only through five functions: `et_coach_state`, `et_choose_coach`,
-`et_coach_people`, `et_answer_person` and `et_coach_person`.
+`since`, `accepted_at`, `settings`) have no policies and no grants. A link with no `accepted_at` is a
+request. They are reached only through six functions: `et_coach_state`, `et_choose_coach`,
+`et_coach_people`, `et_answer_person`, `et_coach_person` and `et_set_person`.
 
 Migrations that belong to TrueCount: `eat_train_initial` (18 August 2026),
 `et_weights_add_src` (23 August), `et_recipes` (7 September), `et_coaches` (`tools/db/coaches.sql`), `et_coach_accept`
-(`tools/db/coaches_accept.sql`). Every other migration in
+(`tools/db/coaches_accept.sql`), `et_coach_settings` (`tools/db/coaches_settings.sql`). Every other migration in
 the project belongs to the other app.
 
 As this was written there were two accounts, one of them in use: 13 days, 6 weigh-ins,
@@ -1883,7 +1894,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-Two hundred and twenty-nine tests in nineteen files, about half a minute. On a machine that
+Two hundred and thirty-one tests in nineteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1908,7 +1919,7 @@ passed.
 | `week.test.mjs` | 10 | The week planner: moving a day, the floors, spreading an overshoot, repeating, and past weeks keeping their plan. |
 | `label.test.mjs` | 19 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one, and several looks being merged. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
-| `coaching.test.mjs` | 10 | Asking for a coach in setup and under Me, the coach accepting and declining, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
+| `coaching.test.mjs` | 12 | Asking for a coach in setup and under Me, the coach accepting and declining, the settings a coach decides, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
 | `newfood.test.mjs` | 21 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, late answers after closing, the sweep, and the check against the macros. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |

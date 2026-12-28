@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs coaches.sql and coaches_accept.sql against a throwaway Postgres and tries to break it: every
+# Runs the coach migrations against a throwaway Postgres and tries to break it: every
 # way someone might read a diary that is not shared with them. Needs the
 # Postgres server binaries and never touches Supabase.
 #   PGBIN=/usr/lib/postgresql/16/bin sh tools/db/coaches.test.sh
@@ -14,5 +14,6 @@ run() { "$bin/psql" -h "$tmp" -U postgres -v ON_ERROR_STOP=1 -q -f "$1"; }
 run "$here/coaches.test.setup.sql"
 run "$here/coaches.sql"
 run "$here/coaches_accept.sql"
+run "$here/coaches_settings.sql"
 run "$here/coaches.test.sql"
 echo "coaches: all checks passed"
