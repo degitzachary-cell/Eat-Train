@@ -69,6 +69,7 @@ app('someone with an account chooses a coach by name, is told what is shared, an
   const srv = server(), s = coaching(srv);
   const page = await signedIn(open, srv);
   await page.evaluate(() => { switchView('body'); });
+  await page.click('#me-coach');
   assert.equal(await page.locator('#role-bar').isVisible(), false, 'not a coach, so no switch');
   const card = page.locator('#mycoach-card');
   assert.deepEqual(await card.locator('option').allInnerTexts(), ['No coach', 'Zoe', 'Max']);
@@ -81,11 +82,11 @@ app('someone with an account chooses a coach by name, is told what is shared, an
   await card.locator('[data-co-share]').click();
   await page.waitForFunction(() => coState.mine);
   assert.deepEqual(s.calls, [{ p_coach: 'c1', p_name: 'Sam' }]);
-  assert.match(await card.innerText(), /Waiting.*Waiting for Zoe to accept.*nothing else yet.*Cancel the request/s);
+  assert.match(await card.innerText(), /Waiting for Zoe to accept.*nothing else yet.*Cancel the request/s);
   s.mine.accepted = true;                                    // Zoe accepts, and the app is looked at again
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction(() => coState.mine.accepted);
-  assert.match(await card.innerText(), /Sharing.*Zoe can see your name and email.*Stop sharing with Zoe/s);
+  assert.match(await card.innerText(), /Zoe can see your name and email.*Stop sharing with Zoe/s);
   await card.locator('[data-co-stop]').click();
   await page.waitForFunction(() => !coState.mine);
   assert.equal(s.calls.at(-1).p_coach, null);
@@ -133,7 +134,7 @@ app('a coach switches to their people and back, and reads a diary', async ({ ope
   await page.waitForSelector('#co-energy');
   assert.equal(await page.locator('nav.tabs').isVisible(), false);
   assert.match(await text(page, '#v-coach'), /Days logged\s*7 of 7/);
-  assert.match(await text(page, '#v-coach'), /Eaten[^\d]*2,000 Cal/, 'in the coach\'s unit, not the client\'s');
+  assert.match(await text(page, '#v-coach'), /2,000\s+Cal eaten a day/, 'in the coach\'s unit, not the client\'s');
   await page.click('[data-co-pane="diary"]');
   assert.match(await text(page, '#v-coach'), /Porridge/);
   await page.click('[data-co-step="-1"]'); await page.click('[data-co-step="-1"]');

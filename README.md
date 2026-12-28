@@ -1,11 +1,12 @@
-# TrueCount
+# Running Total
 
-Every kilojoule, honestly kept. A calorie and training tracker in a single HTML file,
+Food in, training out, and what's left to eat. A calorie and training tracker in a single HTML file,
 built on **AUSNUT 2023** and the **Australian Food Composition Database, Release 3**
 (FSANZ).
 
 The app itself needs nothing: open `index.html` and it works, with no account and no
-signal, and keeps working that way indefinitely. Three things are layered on top for
+signal, and keeps working that way indefinitely. It was called TrueCount until build 101,
+and a few deployed names still say so: the cache names in `sw.js` and the edge functions. Three things are layered on top for
 anyone who wants them, and each degrades to nothing when it is absent — **sync** to a
 Supabase project when you sign in, a **label reader** that sends up to six photographs to a
 model on an explicit tap, and a **branded-product lookup** against Open Food Facts.
@@ -15,9 +16,9 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Live site | <https://degitzachary-cell.github.io/Eat-Train/> |
 | Repository | `degitzachary-cell/Eat-Train`, branch `main` |
 | Hosting | GitHub Pages. No build. |
-| The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
+| The app | `index.html` — one file, about 1.5 MB and 18,200 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-89` as this was written. |
+| Build shown in the app | **Me → Account and data**, at the foot: *Build* and *Served from*. `2026.12.28-101` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
@@ -49,16 +50,17 @@ what is not tested, and what is unfinished.
 ## On a phone
 
 Open it in Safari or Chrome and use **Add to Home Screen**. It installs as a standalone
-app — its own icon, no browser chrome, the dark status bar — because `manifest.webmanifest`
+app — its own icon, no browser chrome, sky behind the status bar — because `manifest.webmanifest`
 and the PNG icons sit next to `index.html`.
 
 Those icons have to be real files. iOS ignores an SVG `apple-touch-icon`, and ignores a
 `data:` URI in one too, and quietly falls back to a screenshot of the page instead. The
 SVG favicon in the head still does the browser tab, where it stays sharp at any size.
 
-The mark is redrawn rather than scaled for the icon: a 1.5px ring on a 96-unit canvas is
-under two device pixels at 180px. Same forms, heavier strokes, and pulled in to 72% so it
-survives both iOS's corner rounding and Android's maskable crop.
+The icon is the end of a running track: ink for what's eaten, white for what's left. It
+runs to the edges, so iOS's corner rounding and Android's maskable crop both have
+something to cut into. A phone keeps the icon and name it was installed with. To pick up
+new ones, remove the app from the home screen and add it again.
 
 **Sheets sit above the keyboard.** iOS does not shrink the page when the keyboard opens;
 it scrolls the focused field into view and leaves anything fixed to the bottom of the
@@ -79,17 +81,21 @@ it is closed.
 
 ## Look
 
-Forest green and champagne, set in Hanken Grotesk with Newsreader for numbers and
-headings. One palette, not two: the scheme is built dark, and a light translation of it
-would be a different design rather than the same one inverted, so there is no light mode
-and no `prefers-color-scheme` block.
+Sky, ink and white, set in Barlow. One palette, light only: there is no dark mode and no
+`prefers-color-scheme` block.
 
-Everything visual resolves through the twenty-odd custom properties in `:root` — every
-rule and every `var()` in the script points at them, so a restyle happens there rather
-than in four hundred places. Bars are 3px and square, filled `--ink` for macros and gold
-for fibre; micronutrients use their own status scale instead, since gold and off-white
-say nothing about whether you are short of iron. Sections are hairlines rather than
-cards, and the only elevated surfaces left are the sheets.
+**The track is the day.** Each main screen opens on one big number inside the end of a
+running track. The lane is the day's budget. Ink fills it as you eat, and white is what's
+left. Training runs along the inside lane in red, because it adds to the budget. Red means
+training and, on a button, erasing something. The same track shows the week in seven
+parts, a recipe or a portion before you add it, and the goal against what you burn.
+
+The number counts and the lane draws when a value changes, and neither moves when
+`prefers-reduced-motion` is set.
+
+Colours resolve through the custom properties in `:root`. The lane is drawn by `lapAt`,
+`lapSeg` and `lapTo`, all in one place. Rows are separated by hairlines, a section starts
+with a 2px rule, and a choice is a row of words with the chosen one underlined.
 
 ## What it does
 
@@ -97,35 +103,29 @@ Five tabs, ordered by how often you actually use them. Where a tab runs long it 
 into sub-sections rather than a three-storey scroll — and where it does not, it is left
 alone, because a diary is meant to scroll.
 
-- **Today** — the log. The energy budget sits above everything, with the weekly check-in
-  when one is due and a weigh-in prompt until you have. *Overview* is the day at a
-  glance: macros, water, meals, training. *Log* is where you enter them. *Nutrition* is
-  macros in full, then vitamins and minerals, with a badge on the tab counting how many
-  are short. *Week* is the [week planner](#the-week-planner).
-- **Train** — one card, one session: Run, Lift or Other, with the sets underneath.
+- **Today** — what's left to eat, then the day so far in the order it happened, with what
+  was left after each meal and session. Macros, vitamins, water, the week and the weigh-in
+  follow. *See each food* opens the entries, *Vitamins and minerals* opens nutrition in
+  full, and **Week**, at the top, is the [week planner](#the-week-planner). **Add food**
+  and **Add training** stay at the foot of the screen.
+- **Train** — one session: Run, Lift or Other, with what it will add to today at the top.
   *Session*, *Steps*, and the day's *Log*.
 - **Recipes** — what to cook, opening on what fits what is left of today.
-- **Progress** — where you go to review. The coach check-in and its evidence, and the
-  **coach report**, sit above three sub-sections: *Trend* (weight trend and
-  composition), *Weigh in* (the form and its history) and *Energy* (measured metabolism,
-  the 14-day chart, weekly averages).
-- **Me** — who you are and how the maths is set up: *You* (account, markers, body
-  composition), *Model* (the resting-rate equation and daily activity), *Energy* (the
-  resulting numbers — always for today, not for whichever day the diary happens to be
-  showing) and *Targets* (coach and goal).
+- **Progress** — *Trend* (weight and composition), *Weigh in* (the form) and *Energy*
+  (what you burn, the 14-day chart, weekly averages). The **coach report** opens from the
+  foot of *Trend*.
+- **Me** — a list, each row showing its current setting: *Your body*, *Goal*, *Energy*
+  (the resting-rate equation, daily activity and the resulting numbers, always for today),
+  *Reminders*, *Food database*, and *Account and data* (sign-in, sync, backup, the build
+  number and the address the page was served from). *Your coach* joins them when there is
+  one to choose.
 
-Three controls live in the header rather than in a tab. **kJ / Cal** switches the unit
-everywhere at once; nothing is stored in Calories, so it is a display choice and can be
-flipped at any time. The **fork** opens the food database. The **cylinder** opens
-account, sync and backup — and, at its foot, the build number and the address the page
-was served from.
+**kJ or Cal** is a switch under Me, and a tap on the unit under the big number on Today
+does the same. Nothing is stored in Calories, so it is a display choice.
 
-**The food database** is not a tab. You never set out to visit a food library — you hit
-it mid-flow when something is missing, so it lives behind a glyph in the header, and
-every search result list ends with a gold button, *Add new items by scanning the nutrition panel*, and
-a quieter line under it for the barcode. That
-is the moment you find out, so that is where the offer belongs. Recipes used to live
-there too, which was the wrong shelf: choosing dinner is a thing you set out to do.
+**The food database** is not a tab. You hit it mid-flow when something is missing, so
+the search sheet ends with *Scan a nutrition panel* and a quieter line under it for the
+barcode. To browse or import, it is under Me.
 
 ## First run
 
@@ -497,7 +497,7 @@ C 4.5 · F 8* and *117 · P 6.8 · C 4.5 · F 8*. It is not collapsed behind any
 list is a list, it is just not an endless one.
 
 **The way out is pinned below it and never scrolls away**: *Search Open Food Facts for
-"…"* once three characters are typed, and the gold *Add new items by scanning the nutrition
+"…"* once three characters are typed, and the *Scan a nutrition
 panel* with the barcode under it. They
 sit outside the scroller and are on screen whatever the search did. The scan buttons are
 left out when the sheet is picking an ingredient or a food to borrow from.
@@ -1130,7 +1130,7 @@ A coach makes the same report for someone who shares with them; see
 A person, as opposed to the weekly adjustment above, which is also called the coach.
 
 **Choosing one.** Setup ends with a list of coaches by name, and the same list is on
-**Me → You** for anyone already set up. Picking a name shares nothing. The app then asks
+**Me → Your coach** for anyone already set up. Picking a name shares nothing. The app then asks
 for your name, says what that coach will see, and sends them a request when you press
 **Ask**. One coach each. You can cancel the request, or stop sharing later, in the same
 place. Either takes effect at once, because the server checks on every read. It needs an account: someone setting up without
@@ -1178,7 +1178,7 @@ share with them.
 
 ## Reminders
 
-**Me → You → Reminders** turns on notifications for breakfast, lunch, dinner and a
+**Me → Reminders** turns on notifications for breakfast, lunch, dinner and a
 weigh-in, each with its own time or off. The weigh-in can be daily or one day a week.
 **If the thing is already logged, nothing is sent.** A tap opens the search for that meal,
 or the weigh-in form.
@@ -1416,7 +1416,7 @@ that already contained a recipe is flattened into its parts.
 ## Sync
 
 Data lives on this device first and always. Sign in — from the first screen, from **Me**,
-or from the cylinder in the header — and it is also kept on Supabase, so a new phone or
+or from **Me → Account and data** — and it is also kept on Supabase, so a new phone or
 a laptop picks up where you left off.
 
 **What is synced.** Five kinds of row, each merged on its own timestamp:
@@ -1554,7 +1554,7 @@ So does **removing the app from the home screen on iOS**, which is how a reinsta
 pick up a new version once emptied a phone. If you are signed in, signing back in brings
 everything back. If you are not, nothing does.
 
-**Backup.** The cylinder in the header → **Copy backup** puts the whole state on the
+**Backup.** **Me → Account and data → Copy backup** puts the whole state on the
 clipboard as JSON; **Restore from text** or a file takes it back. Keep one somewhere if
 you use the app without an account. **Erase everything** is there too, behind a
 confirmation, and clears this device only.
@@ -1668,12 +1668,12 @@ service worker, which a file on disk does not need.
 Project `lsrxqviwgqjpuzzcqcpu`, at `https://lsrxqviwgqjpuzzcqcpu.supabase.co`.
 
 > **This project is shared with a second, unrelated app** — a coaching and Strava
-> product. TrueCount owns the `et_` tables and functions, and the `off-lookup` and `et-push` functions, and
+> product. Running Total owns the `et_` tables and functions, and the `off-lookup` and `et-push` functions, and
 > shares `claude-proxy`. It has nothing to do with `activities`, `calendar_markers`,
 > `coach_athletes`, `coach_plans`, `monthly_summaries`, `profiles`, `push_subscriptions`,
 > `session_logs`, `strava_tokens` or `workout_templates`, nor with the functions
 > `strava-auth`, `strava-activities`, `strava-sync-athlete`, `strava-cron-sync` and
-> `push-send`. **Do not alter or drop any of those on TrueCount's account**, and do not
+> `push-send`. **Do not alter or drop any of those on Running Total's account**, and do not
 > assume a table without the `et_` prefix is safe to touch.
 
 ### Tables
@@ -1702,7 +1702,7 @@ differs because it was written later.
 request. They are reached only through six functions: `et_coach_state`, `et_choose_coach`,
 `et_coach_people`, `et_answer_person`, `et_coach_person` and `et_set_person`.
 
-Migrations that belong to TrueCount: `eat_train_initial` (18 August 2026),
+Migrations that belong to Running Total: `eat_train_initial` (18 August 2026),
 `et_weights_add_src` (23 August), `et_recipes` (7 September), `et_coaches` (`tools/db/coaches.sql`), `et_coach_accept`
 (`tools/db/coaches_accept.sql`), `et_coach_settings` (`tools/db/coaches_settings.sql`). Every other migration in
 the project belongs to the other app.
@@ -1731,15 +1731,15 @@ Supabase. To stop them all, run `select cron.unschedule('et-push')`.
 
 | | sign-in required | what it does | used by |
 |---|---|---|---|
-| `claude-proxy` | **yes** | Forwards a prompt and a message to the Anthropic Messages API with the server's key, and streams the answer back. | TrueCount's label reader, **and the other app** |
-| `off-lookup` | no | Asks Open Food Facts from a server, with a `User-Agent`. | TrueCount only |
-| `et-push` | no, it checks callers itself | Sends reminders. | TrueCount only |
+| `claude-proxy` | **yes** | Forwards a prompt and a message to the Anthropic Messages API with the server's key, and streams the answer back. | Running Total's label reader, **and the other app** |
+| `off-lookup` | no | Asks Open Food Facts from a server, with a `User-Agent`. | Running Total only |
+| `et-push` | no, it checks callers itself | Sends reminders. | Running Total only |
 
 `claude-proxy` takes `systemPrompt`, `userMsg`, and optionally `model`, `max_tokens`,
 `stream` and `output_config`. Its default model is `claude-3-5-haiku-20241022`, **left
 where it was on purpose**: the other app calls the same function without naming a model,
 and changing the default underneath it would change its answers and its bill without
-anybody asking for that. TrueCount always names its own, so the default does not govern
+anybody asking for that. Running Total always names its own, so the default does not govern
 it. If you change one caller's model, change it in the caller.
 
 To redeploy either, use the Supabase dashboard or CLI with the source in `tools/edge/`.
@@ -1756,7 +1756,7 @@ Both flows redirect back to the page's own address, and Supabase honours that on
 the address is on the project's **Redirect URLs** allow-list; otherwise it falls back to
 the project's Site URL — which, going by a comment in the sign-in code recording a link
 that once opened the wrong app, is the *other* app's. If sign-in ever lands someone on
-the wrong site, that list is where to look. Moving TrueCount to a new domain means adding
+the wrong site, that list is where to look. Moving Running Total to a new domain means adding
 the new address there first.
 
 ## Keys and secrets

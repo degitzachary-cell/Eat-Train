@@ -1,7 +1,7 @@
 {
-  "name": "truecount",
+  "name": "running-total",
   "private": true,
-  "description": "TrueCount is one HTML file with no build. This file exists only so the tests and the data tools can find Playwright.",
+  "description": "Running Total is one HTML file with no build. This file exists only so the tests and the data tools can find Playwright.",
   "type": "module",
   "scripts": {
     "test": "node --test --test-concurrency=4 tests/*.test.mjs"

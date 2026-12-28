@@ -85,7 +85,7 @@ function phone(name, fn, { signedIn = true, answer = 'granted', ua } = {}) {
   });
 }
 const card = p => p.evaluate(() => document.getElementById('push-body').textContent);
-const me = p => p.evaluate(() => { switchView('body'); setSub('body', 'you'); });
+const me = p => p.evaluate(() => { switchView('body'); setSub('body', 'remind'); });
 const until = async (f, why) => {
   for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 30)); }
   assert.fail(why);
@@ -139,7 +139,7 @@ phone('an address the phone replaced is swapped on the server at launch', async 
 
 phone('signing out takes the phone off the list, with the session it still had', async ({ launch, calls }) => {
   const p = await launch(); await turnOn(p, calls);
-  await p.click('#acct-card'); await p.click('#sync-out');
+  await p.click('[data-v="body"]'); await p.click('#acct-card'); await p.click('#sync-out');
   await until(() => calls.some(c => c.method === 'DELETE'), 'the row was left on the server');
   assert.equal(calls.find(c => c.method === 'DELETE').bearer, 'Bearer tok');
   await until(() => p.evaluate(() => !localStorage.getItem('__sub')), 'still subscribed');
@@ -232,5 +232,5 @@ phone('the worker shows what it is sent, and something even when that is nothing
   await push(lunch); await push(lunch);
   await push('');
   await until(() => worker.evaluate(() => self.done === 3), 'not shown');
-  assert.deepEqual(await shown(), [['Lunch', 'Not logged yet.', 'lunch', 'lunch'], ['TrueCount', '', '', '']]);
+  assert.deepEqual(await shown(), [['Lunch', 'Not logged yet.', 'lunch', 'lunch'], ['Running Total', '', '', '']]);
 });

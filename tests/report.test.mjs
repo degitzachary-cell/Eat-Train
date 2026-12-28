@@ -158,7 +158,7 @@ app('"Share file" hands over one page, 186 mm wide and as tall as the report', a
   await page.evaluate(() => { document.getElementById('rep-end').value = shiftISO(todayISO(), -1); openReport(7); });
   await page.click('#rep-long');
   const f = await shared(page);
-  assert.equal(f.name, 'truecount-7day-' + y + '.pdf', 'named for the window and the day it ends');
+  assert.equal(f.name, 'running-total-7day-' + y + '.pdf', 'named for the window and the day it ends');
   assert.equal(f.type, 'application/pdf');
   const p = inspect(f.bytes);
   assert.equal(p.pages, 1);

@@ -70,7 +70,7 @@ app('panel first: scan, check, save, set the amount, logged', async ({ open }) =
 app('from the food database a new food is saved and not logged', async ({ open }) => {
   const page = await open();
   await camera(page);
-  await page.click('#btn-foods');
+  await page.click('[data-v="body"]'); await page.click('#btn-foods');
   await page.click('#btn-newfood');
   await page.click('#scan-type');
   assert.equal(await text(page, 'c-save'), 'Save food');
@@ -305,7 +305,7 @@ app('a row the pack does not print is kept as missing, not as nought', async ({ 
   await page.evaluate(() => { openCustom(0); });
   assert.deepEqual(await page.evaluate(() => [document.getElementById('c-na').value, document.getElementById('c-p').value]), ['', '0']);
   await page.evaluate(() => { closeSheet(); openQty(S.custom[0]); });
-  assert.match(await text(page, 'qty-macros'), /Sodium not listed/);
+  assert.match(await text(page, 'qty-macros'), /Not listed Sodium/);
   assert.match(await text(page, 'qty-note'), /Not listed for this food: fibre, sodium/);
 });
 
