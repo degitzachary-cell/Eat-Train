@@ -9259,6 +9259,21 @@ function dayNetSteps(iso){
   return Math.max((dayRO(iso).steps || 0) - daySessionSteps(iso), 0);
 }
 
+/* Walking the activity setting has already paid for. "Mostly seated, some
+   walking" is a multiplier with some walking in it, so charging every step on
+   top bought the same walk twice. These are the lower edges of the published
+   steps-a-day bands (Tudor-Locke) matched to the four settings by hand: which
+   band goes with which setting is a judgement, not a measurement. Only steps
+   past the figure are added, and a day under it takes nothing back — at noon
+   every day is under it. */
+var STEPS_IN_SETTING = [[1.7, 10000], [1.5, 7500], [1.35, 5000], [0, 2500]];
+function stepsInSetting(){
+  var mult = +S.profile.neat || 1.2;
+  return STEPS_IN_SETTING.filter(function(x){ return mult >= x[0]; })[0][1];
+}
+function dayExtraSteps(iso){
+  return Math.max(dayNetSteps(iso) - stepsInSetting(), 0);
+}
 function stepsKj(steps){
   var kg = bodyKg();
   var km = steps * 0.000762;
@@ -9284,7 +9299,7 @@ function dayTotals(iso){
 function dayTraining(iso){
   var d = dayRO(iso), kj = 0;
   d.workouts.forEach(function(w){ kj += w.kj || 0; });
-  kj += stepsKj(dayNetSteps(iso));
+  kj += stepsKj(dayExtraSteps(iso));
   return kj;
 }
 /* ------------------------------- water ------------------------------------
@@ -9693,6 +9708,7 @@ function coachAccept(){
      way at the next launch and subtracted that day's training from a base
      that never contained it. */
   if (c.history.length === 1) c.seedFixed = 1;
+  c.stepsFixed = 1;                       // reckoned with stepsInSetting() already out
   save(); renderAll();
   toast('Target set to ' + fmtE(p.next, true) + ' a day.');
 }
@@ -9717,6 +9733,23 @@ function repairCoachSeed(){
   if (Math.abs(shift) < 1) return;                      // nothing was double counted
   c.history.forEach(function(x){ x.from += shift; x.to += shift; });
   c.target = Math.max(c.target + shift, rmr());
+  save();
+}
+/* A target from a check-in was measured with every step added on top. Now that
+   the first few thousand are not, the same target would come up short on every
+   day walked, until later check-ins found it again. So the energy those steps
+   averaged over the days it was measured from moves into the target, and an
+   ordinary day asks for what it did before. Runs once. */
+function carryStepsIntoCoach(){
+  var c = S.coach;
+  if (!c || c.stepsFixed || !c.target || !c.history || !c.history.length) return;
+  c.stepsFixed = 1;
+  var on = lastDays(21, shiftISO(c.history[0].d, -1)).filter(fullDay);
+  if (!on.length) return;
+  var kj = stepsKj(on.reduce(function(a, d){
+    return a + dayNetSteps(d) - dayExtraSteps(d); }, 0) / on.length);
+  if (kj < 1) return;
+  c.target += kj;
   save();
 }
 function coachSkip(){
@@ -10003,7 +10036,7 @@ function reportData(days, endISO){
         var v = win.map(dayNetSteps).filter(function(x){ return x > 0; });
         return v.length ? g(repMean(v)) + ' over ' + v.length + ' day' + (v.length===1?'':'s') : '—';
       })()],
-    ['Energy from steps', repE(win.reduce(function(a,iso){ return a + stepsKj(dayNetSteps(iso)); }, 0), true)],
+    ['Energy from steps', repE(win.reduce(function(a,iso){ return a + stepsKj(dayExtraSteps(iso)); }, 0), true)],
     ['Load vs previous ' + days + ' days', prevKj > 0 ? repSigned((thisKj - prevKj) / prevKj * 100, 0, '%') : '—']
   ];
   if (waterDays.length) train.push(['Water, daily average vs target',
@@ -10689,7 +10722,7 @@ function renderOverview(e){
   el('ov-meal-note').textContent = eaten ? fmtE(eaten, true) : '';
 
   var sessions = d.workouts || [];
-  var stepKj = stepsKj(dayNetSteps(DAY));
+  var stepKj = stepsKj(dayExtraSteps(DAY));
   var rows = sessions.map(function(w, i){
     var sub = sessionSub(w, false);
     return '<button class="line" data-gotrain="1">' +
@@ -10705,7 +10738,8 @@ function renderOverview(e){
       '<span style="min-width:0"><span class="lt" style="display:block">' +
         (sessions.length ? 'Steps outside training' : 'Steps') + '</span>' +
       '<span class="ls" style="display:block">' + g(dayNetSteps(DAY)) +
-        (sessions.length ? ' of ' + g(d.steps) + ' · the rest were in sessions' : ' steps, no session logged') +
+        (sessions.length ? ' of ' + g(d.steps) + ' · the rest were in sessions' : ' steps') +
+        ' · first ' + g(stepsInSetting()) + ' already in your target' +
         '</span></span>' +
       '<span class="lv">' + fmtE(stepKj, true) + '</span>' +
       (sessions.length ? '' : '<span class="plus" role="button" tabindex="0" data-gotrain="1" ' +
@@ -11079,7 +11113,7 @@ function renderMeals(){
 function renderTrainingList(listId, totalId){
   var d = dayRO(DAY);
   var netSteps = dayNetSteps(DAY);
-  var stepKj = stepsKj(netSteps);
+  var stepKj = stepsKj(dayExtraSteps(DAY));
   var total = dayTraining(DAY);
   el(totalId).textContent = total ? fmtE(total, true) : '';
   var rows = d.workouts.map(function(w, i){
@@ -11094,7 +11128,8 @@ function renderTrainingList(listId, totalId){
     var sess = daySessionSteps(DAY);
     rows.push('<div class="row"><div class="row-main"><div class="t">Steps outside training</div>' +
       '<div class="s">' + g(netSteps) + ' of ' + g(d.steps) +
-      (sess ? ' · ' + g(sess) + ' were in sessions' : '') + '</div></div>' +
+      (sess ? ' · ' + g(sess) + ' were in sessions' : '') +
+      ' · first ' + g(stepsInSetting()) + ' already in your target</div></div>' +
       '<div class="row-kj">' + fmtE(stepKj) + '</div><div style="width:26px"></div></div>');
   }
   el(listId).innerHTML = rows.length ? rows.join('') : '<div class="empty">Rest day</div>';
@@ -11635,13 +11670,15 @@ function renderTrainView(){
   el('steps-in').value = dayRO(DAY).steps || '';
   el('cadence-in').value = +S.profile.cadence || 170;
   var total = dayRO(DAY).steps || 0;
-  var sess = daySessionSteps(DAY), net = dayNetSteps(DAY);
+  var sess = daySessionSteps(DAY), net = dayNetSteps(DAY), extra = dayExtraSteps(DAY);
   el('steps-breakdown').innerHTML = total > 0
     ? '<div class="readout"><div class="k">Counted today</div><div class="v num">' + g(total) + '</div></div>' +
       '<div class="readout"><div class="k">Taken during logged sessions<em>Already paid for in the session itself</em></div>' +
         '<div class="v num" style="color:var(--ink-3)">− ' + g(sess) + '</div></div>' +
+      '<div class="readout"><div class="k">Covered by your activity setting<em>Already in your target</em></div>' +
+        '<div class="v num" style="color:var(--ink-3)">− ' + g(net - extra) + '</div></div>' +
       '<div class="readout lead"><div class="k">Everything else<em>What actually gets added</em></div>' +
-        '<div class="v num">' + g(net) + ' · ' + fmtE(stepsKj(net), true) + '</div></div>'
+        '<div class="v num">' + g(extra) + ' · ' + fmtE(stepsKj(extra), true) + '</div></div>'
     : '';
   /* The reasoning is behind the ⓘ; what is left is the one instruction. */
   el('steps-note').textContent = 'Cadence only sets the estimate — if your watch reports steps per ' +
@@ -11751,6 +11788,8 @@ var EXPLAIN = {
         '<p>Sessions are added on top of the result, one at a time, at what each session actually ' +
         'cost. That is what stops training being paid for twice, and it is why the choice here ' +
         'describes your day <strong>without</strong> the workout in it, however hard you train.</p>' +
+        '<p>This setting covers about <strong>' + g(stepsInSetting()) + ' steps</strong> of ordinary ' +
+        'walking. If you enter your steps, only the ones past that are added.</p>' +
         '<div class="inow">You are on <b>×' + g(mult, 2) + '</b>, which puts your baseline at <b>' +
         fmtE(rmr() * mult, true) + '</b> before any session.</div>';
     }
@@ -11858,12 +11897,15 @@ var EXPLAIN = {
         'priced in full. Counting both pays for the run twice, which on an hour-long session is worth ' +
         'over a thousand kilojoules.</p>' +
         '<p>So the steps taken during logged sessions are estimated from cadence and taken back out. ' +
-        'Only what is left is added. Cadence sets that estimate and is yours to adjust; if your watch ' +
+        'Cadence sets that estimate and is yours to adjust; if your watch ' +
         'reports steps per activity, trust that figure over this one. The estimate is stored with the ' +
-        'session when you log it, so changing cadence later does not rewrite your history.</p>';
+        'session when you log it, so changing cadence later does not rewrite your history.</p>' +
+        '<p>Your activity setting already includes some walking, so the first <strong>' +
+        g(stepsInSetting()) + ' steps</strong> outside training are in your target before you type ' +
+        'anything. Only the steps past that are added.</p>';
       if (tot > 0) html += '<div class="inow"><b>' + g(tot) + '</b> counted, <b>' + g(sess) +
-        '</b> taken during sessions, <b>' + g(net) + '</b> added — worth <b>' +
-        fmtE(stepsKj(net), true) + '</b>.</div>';
+        '</b> taken during sessions, <b>' + g(dayExtraSteps(DAY)) + '</b> added — worth <b>' +
+        fmtE(stepsKj(dayExtraSteps(DAY)), true) + '</b>.</div>';
       return html;
     }
   },
@@ -15747,7 +15789,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-97';
+var APP_VERSION = '2026.12.28-98';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16221,6 +16263,7 @@ function syncNow(){
       S.ui.microFill = 0;
       backfillMicros();
       repairCoachSeed();
+      carryStepsIntoCoach();
       seedRecipes();
     }
 
@@ -17786,11 +17829,11 @@ function coRow(t, s, v){
 }
 function coDiaryHtml(){
   var d = dayRO(coDay), e = dayEnergy(coDay), t = dayTotals(coDay), m = macroTargets(e.target);
-  var water = dayWater(coDay).total, steps = dayNetSteps(coDay);
+  var water = dayWater(coDay).total, steps = dayNetSteps(coDay), extra = dayExtraSteps(coDay);
   var train = d.workouts.map(function(w){
     return coRow(esc(w.name || 'Session'), sessionSub(w, true), w.kj ? fmtE(w.kj, true) : '—');
   });
-  if (d.steps > 0) train.push(coRow('Steps outside training', g(steps) + ' steps', fmtE(stepsKj(steps), true)));
+  if (d.steps > 0) train.push(coRow('Steps outside training', g(steps) + ' steps', fmtE(stepsKj(extra), true)));
   return '<div class="datebar" style="display:flex;align-items:center;justify-content:space-between">' +
       coStep(-1, 'Previous day', coDay <= shiftISO(todayISO(), -CO_DAYS)) +
       '<b style="font-weight:600;font-size:14px">' + repDate(coDay, 1) + '</b>' +
@@ -18129,6 +18172,7 @@ function migrate(){
   stampRecipeIds();
   backfillMicros();
   repairCoachSeed();
+  carryStepsIntoCoach();
 }
 
 /* ------------------------------- midnight ---------------------------------

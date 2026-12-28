@@ -110,3 +110,49 @@ app('lifting opens on the general-session price, and hard work still costs more'
   near((await lift('heavy')).net, 5, 0.001, 'very hard is 6');
   near((await lift('moderate')).net, 2.5, 0.001, 'a remembered moderate opens on the new default');
 });
+
+app('only steps past what the activity setting covers are added', async ({ open }) => {
+  const page = await open();
+  const r = await page.evaluate(() => {
+    const at = (neat, steps) => {
+      S.profile.neat = neat; day(DAY).steps = steps;
+      return dayTraining(DAY) / stepsKj(1000) * 1000;
+    };
+    return { desk: at(1.2, 12000), seated: at(1.35, 12000), feet: at(1.5, 12000), manual: at(1.7, 12000),
+             under: at(1.35, 4000) };
+  });
+  for (const [k, want] of [['desk', 9500], ['seated', 7000], ['feet', 4500], ['manual', 2000], ['under', 0]])
+    near(r[k], want, 0.01, k);
+});
+
+app('steps in a session come out before the setting is allowed for', async ({ open }) => {
+  const page = await open();
+  const extra = await page.evaluate(() => {
+    S.profile.neat = 1.35;
+    day(DAY).steps = 15000;
+    day(DAY).workouts.push({ name: 'Easy run', type: 'run', mins: 50, steps: 8000, kj: 2500 });
+    return dayExtraSteps(DAY);
+  });
+  assert.equal(extra, 2000);
+});
+
+app('a coached target takes in the steps it was measured on top of, once', async ({ open }) => {
+  const page = await open();
+  const r = await page.evaluate(() => {
+    S.profile.neat = 1.35;
+    const now = todayISO();
+    for (let i = 1; i <= 21; i++){
+      const d = day(shiftISO(now, -i));
+      d.steps = 8000;
+      d.meals.lunch.push({ name: 'x', grams: 1, kj: 9000, p: 0, c: 0, f: 0 });
+    }
+    S.coach = { on: true, target: 9000, last: now, seedFixed: 1, history: [{ d: now, from: 8800, to: 9000 }] };
+    const old = 9000 + stepsKj(8000);
+    carryStepsIntoCoach();
+    const once = S.coach.target;
+    carryStepsIntoCoach();
+    return { old, now: once + dayTraining(shiftISO(now, -1)), once, twice: S.coach.target };
+  });
+  near(r.now, r.old, 0.01, 'an ordinary day asks for what it did before');
+  assert.equal(r.once, r.twice);
+});
