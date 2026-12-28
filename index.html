@@ -11654,8 +11654,10 @@ var EXPLAIN = {
       var t = runType(), kg = bodyKg();
       var run = '<p><strong>Running uses the ACSM metabolic equations</strong>, with each part of the ' +
         'session priced at its own pace. On the flat that comes to about <strong>1 Calorie per kg ' +
-        'per km at any pace</strong>. Elevation gain adds to it. The energy you\'d have burned at ' +
-        'rest is left out, because your target already has it.</p>';
+        'per km at any pace</strong>. The energy you\'d have burned at rest is left out, because your ' +
+        'target already has it.</p>' +
+        '<p><strong>Climbing adds to it.</strong> If you came back down, part of that is given back, and ' +
+        'less of it the steeper the hill. <strong>Uphill only</strong> charges the whole climb.</p>';
       var recorded = '<p><strong>Fill in the recorded distance and time if you have them.</strong> If ' +
         'you ran further than planned, the extra is priced at the pace it works out to, or as ' +
         'walking if that\'s slower than 7:30 a km. If you ran less, the session is priced on what ' +
@@ -15541,7 +15543,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-102';
+var APP_VERSION = '2026.12.28-103';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
