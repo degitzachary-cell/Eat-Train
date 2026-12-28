@@ -989,6 +989,10 @@ average with a ten-day half-life rather than the last reading, so a dehydrated
 post-run weigh-in does not rewrite the day. The half-life is expressed in days, so a
 gap between weigh-ins is weighted correctly instead of counting as a single step.
 
+**A reading far from the last few is questioned as you save it.** 85 typed for 75 would
+move every target. The form compares it with the middle of the three closest weigh-ins and
+allows 4%, plus 1% for each week since the closest. Pressing Record again keeps it.
+
 ### Fuel around training
 
 Training energy already lifts a session day, and carbs absorb all of it because protein

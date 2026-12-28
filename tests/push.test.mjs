@@ -210,8 +210,17 @@ phone('the worker shows what it is sent, and something even when that is nothing
     .map(n => [n.title, n.body, n.tag, n.data.kind]).sort());
   const push = data => cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(url).origin, registrationId: id, data });
   const lunch = JSON.stringify({ kind: 'lunch', title: 'Lunch', body: 'Not logged yet.' });
+  /* Counted in the worker, and listed once at the end. Chromium's
+     getNotifications() forgets any notification still on its way to the
+     screen, so asking for the list until it fills up loses about one in ten. */
+  const [worker] = ctx.serviceWorkers();
+  await worker.evaluate(() => {
+    const show = self.registration.showNotification.bind(self.registration);
+    self.done = 0;
+    self.registration.showNotification = (...a) => show(...a).then(() => { self.done++; });
+  });
   await push(lunch); await push(lunch);
-  await push(''); 
-  await until(async () => (await shown()).length === 2, 'not shown');
+  await push('');
+  await until(() => worker.evaluate(() => self.done === 3), 'not shown');
   assert.deepEqual(await shown(), [['Lunch', 'Not logged yet.', 'lunch', 'lunch'], ['TrueCount', '', '', '']]);
 });
