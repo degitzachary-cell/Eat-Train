@@ -72,6 +72,11 @@ give the results the room, unless one of them is doing the filtering.
 **It opens with no signal**, after one visit online. A service worker, `sw.js`, holds a
 copy of the app and opens that first. See [Updates and offline](#updates-and-offline).
 
+**The day moves on without a relaunch.** Left open past midnight, or picked up the next
+morning, a diary that was on today moves to the new today and says so. A past day you
+went back to stays where it is. An open Move or Ingredients sheet holds the change until
+it is closed.
+
 ## Look
 
 Forest green and champagne, set in Hanken Grotesk with Newsreader for numbers and
@@ -229,8 +234,11 @@ is dropped if it lands within 8% of it, so beer offers can, bottle, schooner, mi
 pint without offering the same volume twice.
 
 Anything neither covers falls back to the **Australian Dietary Guidelines** standard
-serve for its category: 75 g of vegetables, 150 g of fruit, 65 g of cooked meat. Every
-food also keeps a plain 100 g option and free gram entry, so nothing is ever
+serve for its category: 75 g of vegetables, 150 g of fruit, 65 g of cooked meat. A
+*cup cooked* is only offered on a food whose name says it is cooked. On dry rice the same
+weight is more than twice the energy.
+
+Every food also keeps a plain 100 g option and free gram entry, so nothing is ever
 un-loggable.
 
 A food you made yourself is portioned the way you entered it: one **serve** at the size
@@ -248,11 +256,11 @@ start of the name outranks one at the start of a later word, which outranks one 
 mid-word; a term that lands right before a comma is treated as naming the food itself,
 which is what keeps "Banana, cavendish, peeled" above "Banana chip".
 
-Two tables cover the rest. **Thirty synonyms** map single words — yogurt, snags, roo,
-avo, chook, spuds, fries, cookie. **Fifty-four phrases** map names of more than one word,
-and names in another script, onto the words the data uses. Twenty-six are Australian
-English — *flat white*, *long black*, *weet bix*, *meat pie*, *hot chips*, *protein
-shake*, *maccas*, *parma*, *sanga*, *cuppa*, *stubby*, *tinnie*, and *yum cha* for dim
+Two tables cover the rest. **Thirty-three synonyms** map single words — yogurt, snags, roo,
+avo, chook, spuds, fries, cookie. **Sixty-one phrases** map names of more than one word,
+and names in another script, onto the words the data uses. Thirty-three are everyday
+English, most of it Australian — *flat white*, *long black*, *weet bix*, *meat pie*, *hot chips*, *protein
+shake*, *big mac*, *stir fry*, *oat milk*, *parma*, *sanga*, *cuppa*, *stubby*, *tinnie*, and *yum cha* for dim
 sum. Twenty-eight are Chinese, so 点心, 小笼包, 虾饺, 烧卖, 叉烧包, 蛋挞, 凤爪, 萝卜糕,
 生煎 and 凉面 each find the dish. The Chinese is held in the source as `\uXXXX` escapes
 and not as literal characters, so an edit made in an editor that mangles encodings
@@ -741,7 +749,9 @@ and **Hybrid**.
 
 Distance-or-time is a toggle, so `6 × 1 km @ 3:30` and `6 × 5 min @ 4:05` are the same
 form. Compromised sessions put a strength or plyometric effort between reps instead of
-a recovery, priced by MET for its duration. Every field is remembered per mode.
+a recovery, priced by MET for its duration. Every field is remembered per mode,
+except the recorded distance, recorded time and elevation. Those belong to one session,
+and a leftover distance would override the next one.
 
 ### Lifting
 
@@ -1792,7 +1802,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and sixty-six tests in fourteen files, about half a minute. On a machine that
+A hundred and seventy-four tests in sixteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1808,8 +1818,10 @@ passed.
 | `startup.test.mjs` | 8 | First launch; launching over a state with history; every tab and sub-tab drawing; a relaunch; the recipe-id migration; a missing shipped recipe being put back; charts not creating days; the storage keys. |
 | `sync.test.mjs` | 24 | Two and three devices on one account: first upload, a new device pulling everything, edits on both sides, same-row conflicts, what a relaunch uploads, the sync loop, pulled rows not being sent back, the profile and coach surviving sign-in on a new device — whether setup came before or after — recipes as rows and their migration, and deletion of weigh-ins, foods and recipes across devices. |
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
-| `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
+| `foods.test.mjs` | 20 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
+| `training.test.mjs` | 3 | The session form: the last pace offered again, and the last recorded distance, time and elevation not. |
+| `midnight.test.mjs` | 3 | The app left open past midnight: today moving on, a past day staying put, and a sheet that points at an entry holding the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |

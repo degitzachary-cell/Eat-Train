@@ -158,7 +158,7 @@ app('the Chinese terms are escapes in the source, not literal characters', async
   const a = src.indexOf('var PHRASES'), block = src.slice(a, src.indexOf('];', a));
   assert.ok(!/[\u4e00-\u9fff]/.test(block), 'a literal CJK character in the PHRASES block');
   assert.ok((block.match(/\\u[0-9a-f]{4}/gi) || []).length > 40);
-  assert.equal(await page.evaluate(() => PHRASES.length), 54);
+  assert.equal(await page.evaluate(() => PHRASES.length), 61);
 });
 
 app('a list opens on what you eat at that meal, most-eaten first', async ({ open }) => {
@@ -215,4 +215,36 @@ app('the two ways out of a list are always on screen', async ({ open }) => {
   assert.match(await page.evaluate(() => document.getElementById('search-foot').textContent), /Search Open Food Facts for .abc/);
   assert.equal(await page.evaluate(() =>
     document.getElementById('search-foot').closest('#search-scroll')), null, 'and they sit outside the scroller');
+});
+
+app('a cooked weight is never offered on the dry food', async ({ open }) => {
+  const page = await open();
+  const r = await page.evaluate(() => {
+    const labels = n => serveOptions(foodByName(n)).map(s => s.label);
+    return {
+      wrong: allFoods().filter(f => /\buncooked|\bdry\b|\braw\b|dried$/i.test(f.name) && !/\b(cooked|boiled|made from)\b/i.test(f.name))
+        .filter(f => serveOptions(f).some(s => /\bcooked/.test(s.label))).map(f => f.name),
+      rice: labels('Rice, white, uncooked'), lentil: labels('Lentil, dried'),
+      cooked: labels('Lentil, dried, cooked'), pasta: labels('Pasta, white, plain, boiled, no added salt'),
+    };
+  });
+  assert.deepEqual(r.wrong, []);
+  assert.equal(r.rice[0], 'standard serve (40 g)');
+  assert.equal(r.lentil[0], '100 g');
+  assert.equal(r.cooked[0], 'cup cooked (180 g)', 'the cooked food keeps it');
+  assert.equal(r.pasta[0], 'cup cooked (145 g)');
+});
+
+app('the words people use for soy, a stir fry, maccas and Weet-Bix find the food', async ({ open }) => {
+  const page = await open();
+  const first = async q => (await search(page, q))[0] || 'nothing';
+  assert.equal(await first('soy sauce'), 'Sauce, soy, commercial');
+  assert.match(await first('soy milk'), /^Soy beverage/);
+  assert.match(await first('soya milk'), /^Soy beverage/);
+  assert.match(await first('almond milk'), /^Almond beverage/);
+  assert.match(await first('oat milk'), /^Oat beverage/);
+  assert.match(await first('chicken stir fry'), /^Stir-fry.*chicken/);
+  assert.match(await first('weet-bix'), /^Breakfast cereal, whole wheat, biscuit/);
+  assert.match(await first('maccas'), /fast food chain/);
+  assert.equal(await first('big mac'), 'Hamburger, beef patty, with cheese & lettuce, fast food chain');
 });
