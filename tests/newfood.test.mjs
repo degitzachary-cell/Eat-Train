@@ -1,4 +1,4 @@
-/* Adding a food that is not in the database: the add button, the scan sheet
+/* Adding a food that is not in the database: the scan sheet
    that opens on the nutrition panel with the barcode second, and saving
    carrying on to the meal it was for. The camera is a canvas stream and the
    two services are stubs, so this checks the path between them and not either
@@ -35,24 +35,6 @@ const text = (page, id) => page.evaluate(id => document.getElementById(id).textC
 const mode = page => page.evaluate(() => document.querySelector('#scan-mode [aria-pressed="true"]').dataset.scanmode);
 const PANEL = [{ f: 'name', v: 'Test yoghurt' }, { f: 'unit', v: 'g' }, { f: 'serve_g', v: 170 },
   { f: 'kj', p100: 400 }, { f: 'protein', p100: 9 }, { f: 'done' }];
-
-app('the add button opens the search from every tab', async ({ open }) => {
-  const page = await open();
-  for (const v of ['today', 'train', 'recipes', 'trends', 'body']) {
-    await page.click(`.tab[data-v="${v}"]`);
-    await page.click('#tab-add');
-    assert.equal(await page.evaluate(() => openSheet), 'sh-search', v);
-    assert.equal(await page.evaluate(() => searchTarget === mealNow()), true);
-    await page.click('#sh-search .sheet-close');
-    assert.equal(await page.evaluate(() => VIEW), v, 'and it leaves you on the tab you were on');
-  }
-});
-
-app('the add button picks the meal by the clock', async ({ open }) => {
-  const page = await open();
-  assert.deepEqual(await page.evaluate(() => [2, 4, 10, 11, 14, 15, 16, 17, 20, 21].map(mealNow)),
-    ['snack', 'breakfast', 'breakfast', 'lunch', 'lunch', 'snack', 'snack', 'dinner', 'dinner', 'snack']);
-});
 
 app('adding to a day other than today says which day', async ({ open }) => {
   const page = await open();

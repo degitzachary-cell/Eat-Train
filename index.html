@@ -117,13 +117,7 @@ nav.tabs{
    one bar reaching the bottom rather than a strip floating above a band. */
 nav.tabs::after{content:''; position:absolute; left:0; right:0; top:100%;
   height:120px; background:var(--sunken); pointer-events:none}
-.tabs-in{max-width:560px; margin:0 auto; display:grid; grid-template-columns:repeat(5,1fr) auto}
-/* Not a tab: the five beside it go somewhere, this does something. It sits at
-   the thumb's end of the bar so a food can be added from any screen. */
-.tabadd{align-self:center; width:40px; height:40px; margin:0 12px 0 6px; border-radius:99px;
-  background:var(--accent); color:var(--accent-ink); display:grid; place-items:center}
-.tabadd:hover{filter:brightness(1.07)}
-@media(max-width:359px){.tab{letter-spacing:.08em} .tabadd{margin:0 8px 0 4px}}
+.tabs-in{max-width:560px; margin:0 auto; display:grid; grid-template-columns:repeat(5,1fr)}
 .tab{display:flex; flex-direction:column; align-items:center; gap:4px; padding:10px 0 9px;
   color:var(--ink-3); font-size:8.5px; font-weight:700; letter-spacing:.16em; text-transform:uppercase}
 .tab svg{width:19px; height:19px}
@@ -612,11 +606,12 @@ input.justread{animation:readin 1.4s ease-out}
 .searchfoot{flex:none; border-top:1px solid var(--line); background:var(--surface);
   padding-bottom:env(safe-area-inset-bottom)}
 .searchfoot .fres:last-child{border-bottom:none}
-.footnew{padding:10px 14px}
-.footnew .eyebrow{margin-bottom:7px}
-.footnew .btnrow{margin:0}
-.footnew .btn:first-child{flex:2}
-.footnew .btn:last-child{flex:1}
+.footnew{padding:11px 14px 12px; background:var(--surface-2)}
+.footnew .btn{line-height:1.3; text-wrap:balance; text-align:left; justify-content:flex-start; gap:11px}
+.footnew .btn svg{flex:none}
+.footnew .alt{display:block; width:100%; padding:10px 0 0; text-align:center; font-size:12.5px;
+  color:var(--ink-2)}
+.footnew .alt u{color:var(--accent); text-underline-offset:3px}
 .fres{width:100%; text-align:left; padding:11px 15px; border-bottom:1px solid var(--line-soft); display:flex; gap:10px; align-items:center}
 .fres:hover{background:var(--surface-2)}
 .fres .t{font-size:13.5px; display:block}
@@ -1226,8 +1221,6 @@ body.dragging{cursor:grabbing}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V5M4 19h16"/><path d="M7.5 15l3.5-4.5 3 2.5 4.5-6"/></svg>Progress</button>
     <button class="tab" data-v="body">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/></svg>Me</button>
-    <button class="tabadd" id="tab-add" aria-label="Add food">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 5v14M5 12h14"/></svg></button>
   </div>
 </nav>
 
@@ -13238,9 +13231,11 @@ function searchFoot(q){
   el('search-foot').innerHTML = offPrompt(q) + (pickFood ? '' : addFoodPrompt());
 }
 function addFoodPrompt(){
-  return '<div class="footnew"><div class="eyebrow">Not there?</div><div class="btnrow">' +
-    '<button class="btn sm" data-newfood="panel">Scan nutrition panel</button>' +
-    '<button class="btn sm ghost" data-newfood="code">Barcode</button></div></div>';
+  return '<div class="footnew"><button class="btn" data-newfood="panel">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="22" height="22">' +
+    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5"/></svg>' +
+    'Add new items by scanning the nutrition panel</button>' +
+    '<button class="alt" data-newfood="code">Or <u>scan the barcode</u></button></div>';
 }
 /* No switch on this. A lookup costs one tap and one request, and a database
    of 4,129 analysed foods with no branded shelf is not a feature — the point
@@ -13275,13 +13270,6 @@ function renderCats(){
     ks.map(function(k){ return '<button data-cat="' + esc(k) + '" aria-pressed="false">' + esc(k) + '</button>'; }).join('');
 }
 var pickFood = null, pickBack = null;
-/* The meal the add button opens on. Only a starting point: the quantity sheet
-   still lets you change it. */
-function mealNow(hour){
-  var h = hour === undefined ? new Date().getHours() : hour;
-  return h >= 4 && h < 11 ? 'breakfast' : h >= 11 && h < 15 ? 'lunch'
-       : h >= 17 && h < 21 ? 'dinner' : 'snack';
-}
 function openSearch(meal, pick, title, back){
   pickFood = pick || null;
   pickBack = back || null;
@@ -13289,8 +13277,7 @@ function openSearch(meal, pick, title, back){
   el('sh-search-title').textContent = title ||
     (pickFood ? 'Borrow micronutrients from' : 'Add to ' +
      mealName(searchTarget).toLowerCase() +
-     /* The add button is on every tab, so the day being added to may be out of
-        sight. Anything other than today is named. */
+     /* The sheet covers the date bar, so a day other than today is named. */
      (DAY === todayISO() ? '' : ', ' +
        isoToDate(DAY).toLocaleDateString('en-AU', {weekday:'short', day:'numeric', month:'short'})));
   el('q').value = ''; activeCat = '';
@@ -14909,7 +14896,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-87';
+var APP_VERSION = '2026.12.28-88';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -15584,7 +15571,6 @@ function bind(){
   el('tabbar').addEventListener('click', function(ev){
     var b = ev.target.closest('.tab'); if (b) switchView(b.dataset.v);
   });
-  el('tab-add').addEventListener('click', function(){ openSearch(mealNow()); });
   el('d-prev').addEventListener('click', function(){ DAY = shiftISO(DAY, -1); renderAll(); });
   el('d-next').addEventListener('click', function(){
     if (DAY < todayISO()){ DAY = shiftISO(DAY, 1); renderAll(); }

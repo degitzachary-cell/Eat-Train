@@ -17,7 +17,7 @@ model on an explicit tap, and a **branded-product lookup** against Open Food Fac
 | Hosting | GitHub Pages. No build. |
 | The app | `index.html` — one file, about 1.4 MB and 16,400 lines, no dependencies |
 | Backend | Supabase project `lsrxqviwgqjpuzzcqcpu` — optional, and **shared with another app** |
-| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-87` as this was written. |
+| Build shown in the app | The cylinder in the header → **Account & data**, at the foot: *Build* and *Served from*. `2026.12.28-88` as this was written. |
 | This document | describes the app at commit `6324f4d` (9 September 2026) |
 
 **Contents.** The first half explains what the app does and why each part is built the
@@ -109,11 +109,6 @@ alone, because a diary is meant to scroll.
   resulting numbers — always for today, not for whichever day the diary happens to be
   showing) and *Targets* (coach and goal).
 
-**The gold plus** at the end of the tab bar is not a tab. It opens the search sheet from
-any screen, on the meal the clock suggests: breakfast from 4 to 11, lunch to 3, dinner
-from 5 to 9, snacks otherwise. The quantity sheet still lets you change the meal. If the
-diary is showing a day other than today, the sheet's title names the day.
-
 Three controls live in the header rather than in a tab. **kJ / Cal** switches the unit
 everywhere at once; nothing is stored in Calories, so it is a display choice and can be
 flipped at any time. The **fork** opens the food database. The **cylinder** opens
@@ -122,7 +117,8 @@ was served from.
 
 **The food database** is not a tab. You never set out to visit a food library — you hit
 it mid-flow when something is missing, so it lives behind a glyph in the header, and
-every search result list ends with *Not there?* and two buttons, *Scan nutrition panel* and *Barcode*. That
+every search result list ends with a gold button, *Add new items by scanning the nutrition panel*, and
+a quieter line under it for the barcode. That
 is the moment you find out, so that is where the offer belongs. Recipes used to live
 there too, which was the wrong shelf: choosing dinner is a thing you set out to do.
 
@@ -492,7 +488,8 @@ C 4.5 · F 8* and *117 · P 6.8 · C 4.5 · F 8*. It is not collapsed behind any
 list is a list, it is just not an endless one.
 
 **The way out is pinned below it and never scrolls away**: *Search Open Food Facts for
-"…"* once three characters are typed, and *Not there?* with its two scan buttons. They
+"…"* once three characters are typed, and the gold *Add new items by scanning the nutrition
+panel* with the barcode under it. They
 sit outside the scroller and are on screen whatever the search did. The scan buttons are
 left out when the sheet is picking an ingredient or a food to borrow from.
 
@@ -1683,7 +1680,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and thirty-two tests in ten files, about half a minute. On a machine that
+A hundred and thirty tests in ten files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1703,7 +1700,7 @@ passed.
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
-| `newfood.test.mjs` | 12 | Adding a food that is not in the database: the add button, panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, and late answers after closing. |
+| `newfood.test.mjs` | 10 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, and late answers after closing. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 
@@ -1838,7 +1835,7 @@ from whoever owns the other app.
 This file was rewritten on 28 December 2026 against commit `6324f4d`, for a handover,
 and written to be audited. It was revised the same day for builds 85 and 86, which
 added the test suite and the sync fixes; [Testing](#testing), [Sync](#sync),
-[Unfinished](#unfinished) and this section describe build 86. Build 87 changed how a new food
+[Unfinished](#unfinished) and this section describe build 86. Builds 87 and 88 changed how a new food
 is added, and the sections on that were updated with it. What stands behind each
 kind of claim:
 
