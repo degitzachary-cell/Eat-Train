@@ -774,7 +774,7 @@ body[data-acts] #toast{bottom:calc(var(--nav-h) + 86px + env(safe-area-inset-bot
 
   <div class="subpane" data-pane="steps">
     <div class="card">
-      <div class="card-head"><h2>Steps</h2><button class="info" data-info="steps" aria-expanded="false" aria-controls="info-steps" aria-label="Why training steps come back out">i</button><span class="right">Outside training only</span></div>
+      <div class="card-head"><h2>Steps</h2><button class="info" data-info="steps" aria-expanded="false" aria-controls="info-steps" aria-label="Why some steps come out">i</button><span class="right">Outside training only</span></div>
       <div class="infobox" id="info-steps" data-for="steps" hidden></div>
       <label class="f"><span>Counted today</span>
         <input type="number" id="steps-in" inputmode="numeric" min="0" step="100" placeholder="0"></label>
@@ -865,7 +865,7 @@ body[data-acts] #toast{bottom:calc(var(--nav-h) + 86px + env(safe-area-inset-bot
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>Your day</h2><button class="info" data-info="neat" aria-expanded="false" aria-controls="info-neat" aria-label="Why this excludes training">i</button><span class="right">Without training</span></div>
+      <div class="card-head"><h2>Your day</h2><button class="info" data-info="neat" aria-expanded="false" aria-controls="info-neat" aria-label="Why this leaves training out">i</button><span class="right">Without training</span></div>
       <div class="infobox" id="info-neat" data-for="neat" hidden></div>
       <label class="f"><select id="p-neat" aria-label="How your day goes" style="text-align:left;text-align-last:left;flex:1">
           <option value="1.2">Desk job, little walking</option>
@@ -965,7 +965,7 @@ body[data-acts] #toast{bottom:calc(var(--nav-h) + 86px + env(safe-area-inset-bot
 
   <div class="subpane" data-pane="energy">
     <div class="card">
-      <div class="card-head"><h2>What you burn</h2><button class="info" data-info="measured" aria-expanded="false" aria-controls="info-measured" aria-label="Measured, not estimated">i</button><span class="right" id="adapt-badge"></span></div>
+      <div class="card-head"><h2>What you burn</h2><button class="info" data-info="measured" aria-expanded="false" aria-controls="info-measured" aria-label="How this is measured">i</button><span class="right" id="adapt-badge"></span></div>
       <div class="infobox" id="info-measured" data-for="measured" hidden></div>
       <div id="adapt-body"></div>
     </div>
@@ -8387,7 +8387,7 @@ var NRV = {
   b1:  {n:'Thiamin',     u:'mg', m:[1.2,1.2,1.2,1.2],     f:[1.1,1.1,1.1,1.1]},
   b2:  {n:'Riboflavin',  u:'mg', m:[1.3,1.3,1.6,1.6],     f:[1.1,1.1,1.3,1.3]},
   b3:  {n:'Niacin',      u:'mg', m:[16,16,16,16],         f:[14,14,14,14],          ul:35,
-        ulOf:'nicotinic acid supplements — dietary niacin equivalents are not capped'},
+        ulOf:'nicotinic acid supplements, not food'},
   /* Same shape: dietary folate equivalents for the RDI, folic acid alone for
      the limit, because that is the form the limit was set for. */
   fol: {n:'Folate',      u:'µg', m:[400,400,400,400],     f:[400,400,400,400],      ul:1000,
@@ -9413,7 +9413,7 @@ function coachProposal(){
 
   if (adh.coverage < 0.7){
     out.why = 'Only ' + adh.logged + ' of ' + CHECK_DAYS + ' days were logged. Targets are not ' +
-      'moved on a partial week — the change would be fitting gaps, not your metabolism.';
+      'moved on a partial week, because the gaps would skew the result.';
     return out;
   }
   if (rate === null){
@@ -9446,7 +9446,7 @@ function coachProposal(){
       ? 'Your target still fits, so it stays.'
       : (out.delta > 0 ? 'Adding ' : 'Taking off ') + fmtE(Math.abs(out.delta), true) + ' a day.') +
     (Math.abs(deltaKj) > Math.abs(capped) + 1
-      ? ' Capped at ' + Math.round(MAX_STEP * 100) + '% — big jumps overshoot.' : '');
+      ? ' Capped at ' + Math.round(MAX_STEP * 100) + '%, so it moves in small steps.' : '');
   return out;
 }
 
@@ -11471,30 +11471,29 @@ var EXPLAIN = {
     b: function(){
       var tg = waterTarget(DAY), w = dayWater(DAY);
       var f = S.profile.sex === 'f';
-      var html = '<p>The base is the <strong>Adequate Intake for fluids</strong> set by the ' +
-        'NHMRC and the New Zealand Ministry of Health — the same reference values every ' +
-        'vitamin and mineral in this app is read against.</p>' +
+      var html = '<p>The base is the <strong>Adequate Intake for fluids</strong>, set by the NHMRC and ' +
+        'the New Zealand Ministry of Health. The vitamin and mineral targets come from the same ' +
+        'document.</p>' +
         '<div class="irow"><b>Men 19+</b><span>2.6 L of drinks</span>' +
-          '<em>3.4 L of total water, about 800 mL of which arrives inside food.</em></div>' +
+          '<em>3.4 L of water in total. About 800 mL of it comes from food.</em></div>' +
         '<div class="irow"><b>Women 19+</b><span>2.1 L of drinks</span>' +
-          '<em>2.8 L total water, same split. Pregnancy and breastfeeding sit higher.</em></div>' +
+          '<em>2.8 L in total. It\'s higher if you\'re pregnant or breastfeeding, and the app doesn\'t ' +
+          'adjust for that.</em></div>' +
         '<div class="irow"><b>Training</b><span>+1 L per 3,000 kJ</span>' +
-          '<em>Most of a session\'s energy leaves as heat, and a litre of sweat carries about ' +
-          '2,400 kJ away with it. Lands inside the half to two litres an hour measured in ' +
-          'athletes, and moves with the session you logged.</em></div>' +
-        '<p style="margin-top:10px"><strong>35 mL per kilogram</strong> is the rule you see ' +
-        'quoted everywhere. It is a clinical rule of thumb, not a reference value, and it only ' +
-        'agrees in the middle: 2.7 L at 76 kg, but 4.2 L at 120 kg that no evidence supports. ' +
-        'Your weight is in this app and deliberately not used here.</p>' +
-        '<p>Tea and coffee count — under about 400 mg of caffeine a day there is no meaningful ' +
-        'diuretic effect. Alcohol does not: it is a net loss. Other drinks count at their water ' +
-        'content, so a glass of milk adds 88% of its volume rather than all of it.</p>' +
-        '<p>The target is a floor, not a score. Nothing here rewards going higher — drinking ' +
-        'far beyond thirst dilutes blood sodium, which is a real risk on long sessions.</p>';
-      html += '<div class="inow">Today: <b>' + fmtMl(tg.base) + '</b> for a ' +
+          '<em>Most of a session\'s energy leaves as heat, and a litre of sweat carries off about ' +
+          '2,400 kJ. Athletes are measured losing half a litre to two litres an hour.</em></div>' +
+        '<p style="margin-top:10px">You\'ll see <strong>35 mL per kilogram</strong> quoted. It\'s a ' +
+        'clinical rule of thumb. At 76 kg it gives 2.7 L, close to the figure here. At 120 kg it ' +
+        'gives 4.2 L, with no evidence behind it. So your weight isn\'t used.</p>' +
+        '<p>Tea and coffee count. Under about 400 mg of caffeine a day they don\'t dry you out. ' +
+        'Alcoholic drinks don\'t count. Other drinks count for the water in them, so milk adds 88% ' +
+        'of its volume.</p>' +
+        '<p>You don\'t need to go past the target. Drinking far beyond thirst dilutes the sodium in ' +
+        'your blood, which is a risk on long sessions.</p>';
+      html += '<div class="inow">' + (DAY === todayISO() ? 'Today' : 'This day') + ': <b>' + fmtMl(tg.base) + '</b> for a ' +
         (f ? 'woman' : 'man') + ' aged <b>' + (+S.profile.age || 30) + '</b>' +
         (tg.sweat ? ', plus <b>' + fmtMl(tg.sweat) + '</b> for the training you logged' : '') +
-        '. You have had <b>' + fmtMl(w.total) + '</b>' +
+        '. You\'ve had <b>' + fmtMl(w.total) + '</b>' +
         (w.drinks ? ', ' + fmtMl(w.drinks) + ' of it from drinks in your log' : '') + '.</div>';
       return html;
     }
@@ -11505,50 +11504,50 @@ var EXPLAIN = {
     b: function(){
       var rows = [
         ['Mifflin-St Jeor', 'height, weight, age, sex',
-         'The best-validated equation that asks nothing about your composition. Within about 10% for most people.'],
+         'Well tested, and within about 10% for most people. It knows nothing about muscle or fat.'],
         ['Katch-McArdle', '+ body fat %',
-         '370 + 21.6 × lean mass. Better when you are lean or muscular, because it stops guessing what you are made of.'],
+         '370 + 21.6 × lean mass in kg, in Calories. Better if you\'re lean or muscular.'],
         ['Tissue-level', '+ muscle mass',
-         'Burns each tissue at its own rate — muscle, fat, liver, brain, heart and kidneys — rather than the body as one lump.']
+         'Adds up muscle, fat, liver, brain, heart and kidneys, each at its own rate.']
       ];
-      var html = '<p>Nothing measures your resting metabolism directly. Three equations estimate ' +
-        'it, and the more you can tell them about your body the less they have to guess.</p>' +
+      var html = '<p>This is what you\'d burn lying still all day. The app can\'t measure it, so it ' +
+        'uses one of three equations. The more you enter about your body, the better the estimate.</p>' +
         rows.map(function(r){
           return '<div class="irow"><b>' + r[0] + '</b><span>' + r[1] + '</span><em>' + r[2] + '</em></div>';
         }).join('') +
-        '<p style="margin-top:10px"><strong>Auto</strong> uses the best one your inputs support. ' +
-        'Forcing one is there for comparison — it will not make the number more accurate, only ' +
-        'different.</p>';
+        '<p style="margin-top:10px"><strong>Auto</strong> picks the most detailed one you\'ve entered ' +
+        'enough for. You can choose another to compare, but it won\'t be more accurate.</p>';
 
       /* The live half: which one is running, and what the others are waiting for. */
       var am = activeModel(), want = S.profile.formula || 'auto';
-      var why = am === 'tissue' ? 'you have entered both body fat and muscle mass'
-              : am === 'katch'  ? 'you have entered body fat'
-              : 'height, weight, age and sex are all it has to go on';
+      var why = am === 'tissue' ? 'you\'ve entered body fat and muscle'
+              : am === 'katch'  ? 'you\'ve entered body fat'
+              : 'it only has your height, weight, age and sex';
       var waiting = [];
       if (katchKcal()  === null) waiting.push('Katch-McArdle needs body fat %');
       if (tissueKcal() === null) waiting.push('Tissue-level needs body fat % and muscle mass');
-      html += '<div class="inow"><b>' + MODEL_NAMES[am] + '</b> is running' +
-        (want === 'auto' ? ', because ' + why : ', because you chose it') + '.' +
+      html += '<div class="inow">Using <b>' + MODEL_NAMES[am] + '</b>' +
+        (want === am ? ', because ' + (coSetBy() ? esc(coSetBy()) : 'you') + ' chose it' : ', because ' + why) + '.' +
         (waiting.length ? ' ' + waiting.join('. ') + '.' : '') + '</div>';
       return html;
     }
   },
 
   neat: {
-    t: 'Why this excludes training',
+    t: 'Why this leaves training out',
     b: function(){
       var p = S.profile, mult = +p.neat || 1.2;
-      return '<p>Your resting rate is what you would burn lying still all day. This multiplies it ' +
-        'for everything else you do that is not a workout — walking to the car, standing at a bench, ' +
-        'fidgeting. It is the single biggest source of difference between two people the same size.</p>' +
-        '<p>Sessions are added on top of the result, one at a time, at what each session actually ' +
-        'cost. That is what stops training being paid for twice, and it is why the choice here ' +
-        'describes your day <strong>without</strong> the workout in it, however hard you train.</p>' +
+      return '<p>Your resting rate is multiplied by this to cover everything that isn\'t a workout: ' +
+        'walking to the car, standing at a bench, fidgeting. Two people the same size can differ a ' +
+        'lot here.</p>' +
+        '<p>Each session you log is added on top. Pick the setting that fits your day ' +
+        '<strong>without</strong> the workout, or you\'ll count the training twice.</p>' +
         '<p>This setting covers about <strong>' + g(stepsInSetting()) + ' steps</strong> of ordinary ' +
         'walking. If you enter your steps, only the ones past that are added.</p>' +
-        '<div class="inow">You are on <b>×' + g(mult, 2) + '</b>, which puts your baseline at <b>' +
-        fmtE(rmr() * mult, true) + '</b> before any session.</div>';
+        '<div class="inow">You\'re on <b>×' + g(mult, 2) + '</b>, which comes to <b>' +
+        fmtE(rmr() * mult, true) + '</b> a day before training.' +
+        (measuredBaseline() !== null ? ' Your target is using your measured expenditure at the moment, so ' +
+          'this only sets how many steps are covered.' : '') + '</div>';
     }
   },
 
@@ -11557,49 +11556,50 @@ var EXPLAIN = {
     b: function(){
       var p = S.profile, kg = bodyKg(), e = dayEnergy(todayISO());
       var t = macroTargets(e.target);
-      var html = '<p><strong>Protein and fat are set per kilogram</strong> of trend weight, because ' +
-        'that is how the requirement actually scales — they are what your body needs, not what is ' +
-        'left over. Carbohydrate then fills whatever energy remains, which is why it moves and they ' +
-        'do not.</p>' +
-        '<p><strong>Fuel around training</strong> answers a gap in that. Training energy already ' +
-        'lifts a session day, and carbohydrate absorbs all of it — but nothing takes any of it back ' +
-        'on a rest day. Moderate and Strong do: rest days give some up so session days get more, ' +
-        'with the factors normalised to a mean of one so the week lands where it started.</p>' +
+      var html = '<p><strong>Protein and fat are set per kilogram</strong> of your trend weight, so ' +
+        'they stay put from day to day. Fibre has a fixed target too. Carbs get whatever energy is ' +
+        'left, so they go up when you train.</p>' +
+        '<p><strong>Extra carbs on training days</strong> takes some energy off your easier days and ' +
+        'gives it to the harder ones. It compares each day with your last seven, and is balanced so ' +
+        'the week comes to about the same.</p>' +
         '<div class="irow"><b>Even</b><span>no shift</span>' +
-          '<em>Every day gets the same base. Hard days rise only by what the session cost.</em></div>' +
-        '<div class="irow"><b>Moderate</b><span>±22%</span>' +
-          '<em>Enough to notice on a long-run day without making a rest day feel like a diet.</em></div>' +
-        '<div class="irow"><b>Strong</b><span>±45%</span>' +
-          '<em>For weeks with a clear hard/easy shape. Floored at 80% and capped at 135% of base.</em></div>';
+          '<em>Every day starts the same. Hard days only gain what the session cost.</em></div>' +
+        '<div class="irow"><b>Moderate</b><span>22% strength</span>' +
+          '<em>A day with twice your average training starts about 22% higher.</em></div>' +
+        '<div class="irow"><b>Strong</b><span>45% strength</span>' +
+          '<em>For weeks with clear hard and easy days. Before balancing, a day stays between 80% ' +
+          'and 135% of its usual start.</em></div>';
       var pf = periodiseFactor(todayISO());
-      html += '<div class="inow">At <b>' + g(kg,1) + ' kg</b> that is <b>' + g(t.p) + ' g protein</b> and <b>' +
-        g(t.f) + ' g fat</b>, leaving <b>' + g(t.c) + ' g carbohydrate</b>' +
+      html += '<div class="inow">At <b>' + g(kg,1) + ' kg</b> today comes to <b>' + g(t.p) + ' g protein</b>, <b>' +
+        g(t.f) + ' g fat</b> and <b>' + g(t.c) + ' g carbs</b>' +
         (Math.abs(pf - 1) > 0.02
-          ? ', with today sitting at <b>' + Math.round(pf * 100) + '%</b> of base against this week\'s load.'
+          ? '. Before training, today starts at <b>' + Math.round(pf * 100) + '%</b> of usual.'
           : '.') + '</div>';
       return html;
     }
   },
 
   coach: {
-    t: 'What the coach does',
+    t: 'What the weekly check-in does',
     b: function(){
       var c = S.coach || {};
-      var html = '<p>A tracker that measures your expenditure but never acts on it leaves the useful ' +
-        'half undone. Once a week this compares the trend in your weight against the rate your goal ' +
-        'implies, and moves your target by the difference — priced at <strong>32,200 kJ per kilogram ' +
-        'of body mass</strong>.</p>' +
-        '<div class="irow"><b>Capped at 8%</b><span>per change</span>' +
-          '<em>A week is noisy. Nothing moves far on the strength of one of them.</em></div>' +
-        '<div class="irow"><b>Floored at your resting rate</b><span>always</span>' +
-          '<em>No amount of arithmetic will set a target below what your body costs at rest.</em></div>' +
-        '<div class="irow"><b>Below 70% coverage it says so and stops</b><span>and does nothing</span>' +
-          '<em>Fitting a target to a half-recorded week is fitting the gaps.</em></div>' +
-        '<p style="margin-top:10px">The number it produces is a <strong>rest-day base</strong>. The ' +
-        'day\'s own training is still added on top of it.</p>';
-      if (c.on && c.target) html += '<div class="inow">Coached base is <b>' + fmtE(c.target, true) +
-        '</b>' + (c.last ? ', set ' + daysBetween(c.last, todayISO()) + ' days ago' : '') + '.</div>';
-      else if (c.on) html += '<div class="inow">On, and waiting for its first full week.</div>';
+      var html = '<p>Once a week it works out what you burn on a rest day, from what you ate over the ' +
+        'last three weeks and what your weight did. Then it suggests a target that fits your goal. ' +
+        'Nothing changes until you accept it.</p>' +
+        '<p>It goes by what you ate, not what you were asked to eat. If you went over, that\'s ' +
+        'allowed for. A kilogram of body weight counts as <strong>32,200 kJ</strong>.</p>' +
+        '<div class="irow"><b>At most 8%</b><span>per change</span>' +
+          '<em>One week is noisy, so the target moves in small steps.</em></div>' +
+        '<div class="irow"><b>Your resting rate</b><span>the lowest it goes</span>' +
+          '<em>It won\'t set a target under what you burn at rest.</em></div>' +
+        '<div class="irow"><b>5 of the last 7 days</b><span>logged in full</span>' +
+          '<em>With fewer it leaves your target alone. A day counts once you\'ve logged at least half your ' +
+          'resting rate.</em></div>' +
+        '<p style="margin-top:10px">It also needs two weigh-ins at least five days apart. The result ' +
+        'is a <strong>rest-day target</strong>. Training is still added on the day.</p>';
+      if (c.on && c.target) html += '<div class="inow">Your rest-day target is <b>' + fmtE(c.target, true) +
+        '</b>' + (c.last ? ', ' + (function(n){ return n < 1 ? 'set today' : 'set ' + n + ' day' + (n === 1 ? '' : 's') + ' ago'; })(daysBetween(c.last, todayISO())) : '') + '.</div>';
+      else if (c.on) html += '<div class="inow">On, with no target accepted yet.</div>';
       return html;
     }
   },
@@ -11608,78 +11608,73 @@ var EXPLAIN = {
     t: 'How a session is priced',
     b: function(){
       var t = runType(), kg = bodyKg();
-      var run = '<p><strong>Running uses the ACSM metabolic equations</strong> rather than a MET ' +
-        'value, because a MET bin cannot tell a 3:30 kilometre from a 5:30 one and cannot price a ' +
-        'hill at all. Every block — a warm up, a rep, a float — is costed at its own pace, net of ' +
-        'the resting cost your baseline already covers. It falls out near <strong>1 kcal per kg per ' +
-        'km whatever the pace</strong>, which is the long-standing finding; elevation is where a ' +
-        'session really departs from that, which is why gain is an input.</p>';
-      var recorded = '<p><strong>Recorded distance and time are worth filling in.</strong> A plan ' +
-        'only accounts for the running it describes — the jog between rep starts, the drills, the ' +
-        'ground covered during a carry are all real and invisible to it. Whatever the device saw ' +
-        'beyond the plan becomes its own block at the pace those leftover minutes imply. When the ' +
-        'plan covers <em>more</em> ground than was recorded, the session is priced on the recorded ' +
-        'distance and the note says how much came off.</p>';
-      var comp = '<p>A <strong>compromised</strong> recovery puts a strength or plyometric effort ' +
-        'between reps instead of a rest, priced by MET for its duration. The sets are paused-belt ' +
-        'time and earn no distance; the walk after each one runs on the belt and does.</p>';
-      var lift = '<p><strong>Strength</strong> is priced by MET for the whole session, rests included — 3.5 ' +
-        'for a normal one, 5.0 for hard and 6.0 for very hard, from the Compendium of Physical Activities. The sets ' +
-        'you log underneath are for watching the numbers move; their cost is already in the session, ' +
-        'so adding them does not change your budget.</p>';
-      var hyb = '<p>A <strong>hybrid</strong> — a Hyrox, a circuit — is two things at once, and the ' +
-        'watch hands it over as one. Give it the running and that part is priced by the same ACSM ' +
-        'equations a run gets; whatever minutes are left are the stations, at 7.2, 8.5 or 10 METs. ' +
-        'Leave the kilometres blank and it is all stations. The running can never claim more minutes ' +
-        'than the session lasted, so a slip in one field cannot price time that did not happen.</p>' +
-        '<p>Steps are read off those parts separately: the running comes out of your daily count, ' +
-        'the stations do not.</p>';
-      var epoc = '<p><strong>Afterburn</strong> is an optional flat 6%, off by default. It is real ' +
-        'after hard sessions but too variable to state precisely, so it is a labelled choice rather ' +
-        'than something folded silently into the number.</p>';
-      var body = t === 'lift' ? lift
-               : t === 'hyb'  ? hyb
-               : t === 'wo'   ? run + recorded + comp
-               : run + recorded;
-      return body + epoc +
-        '<div class="inow">Everything here is computed at your trend weight, <b>' + g(kg,1) + ' kg</b>.</div>';
+      var run = '<p><strong>Running uses the ACSM metabolic equations</strong>, with each part of the ' +
+        'session priced at its own pace. On the flat that comes to about <strong>1 Calorie per kg ' +
+        'per km at any pace</strong>. Elevation gain adds to it. The energy you\'d have burned at ' +
+        'rest is left out, because your target already has it.</p>';
+      var recorded = '<p><strong>Fill in the recorded distance and time if you have them.</strong> If ' +
+        'you ran further than planned, the extra is priced at the pace it works out to, or as ' +
+        'walking if that\'s slower than 7:30 a km. If you ran less, the session is priced on what ' +
+        'you recorded. Extra time with no extra distance costs nothing.</p>';
+      var comp = '<p>Standing rest adds nothing. A <strong>compromised</strong> recovery puts an ' +
+        'exercise between reps, priced by its MET value for as long as it lasts. If you walk after ' +
+        'each set, the walk is priced as walking.</p>';
+      var lift = '<p><strong>Strength</strong> is priced for the whole session, rests included: 3.5 MET ' +
+        'for normal, 5.0 for hard and 6.0 for very hard. Those come from the Compendium of Physical ' +
+        'Activities. One MET is taken off, because your target already covers rest.</p>' +
+        '<p>The sets you log underneath are there to track progress. They don\'t change your target.</p>';
+      var hyb = '<p>A <strong>hybrid</strong> is running and stations in one session, like Hyrox or a ' +
+        'circuit. The running is priced like any other run. The minutes left over are the stations, ' +
+        'at 7.2, 8.5 or 10 MET, less the one your target already covers. Leave the kilometres blank ' +
+        'and it\'s all stations.</p>' +
+        '<p>The running part comes out of your step count. The stations don\'t.</p>';
+      var other = '<p>Each activity has a <strong>MET value</strong>, which is how many times your ' +
+        'resting rate it burns. The intensity you pick scales it. One MET is taken off, because your ' +
+        'target already covers rest.</p>';
+      var epoc = '<p><strong>Afterburn</strong> adds a flat 6%. It\'s real after hard sessions but ' +
+        'varies too much to pin down, so it\'s off unless you choose it.</p>';
+      var body = t === 'lift' ? lift + epoc
+               : t === 'hyb'  ? hyb + epoc
+               : t === 'wo'   ? run + recorded + comp + epoc
+               : t === 'other' ? other
+               : run + recorded + epoc;
+      return body +
+        '<div class="inow">Worked out at your trend weight, <b>' + g(kg,1) + ' kg</b>.</div>';
     }
   },
 
   steps: {
-    t: 'Why training steps come back out',
+    t: 'Why some steps come out',
     b: function(){
-      var tot = dayRO(DAY).steps || 0, sess = daySessionSteps(DAY), net = dayNetSteps(DAY);
-      var html = '<p>A watch counts every step, training included — and the session above is already ' +
-        'priced in full. Counting both pays for the run twice, which on an hour-long session is worth ' +
-        'over a thousand kilojoules.</p>' +
-        '<p>So the steps taken during logged sessions are estimated from cadence and taken back out. ' +
-        'Cadence sets that estimate and is yours to adjust; if your watch ' +
-        'reports steps per activity, trust that figure over this one. The estimate is stored with the ' +
-        'session when you log it, so changing cadence later does not rewrite your history.</p>' +
+      var tot = dayRO(DAY).steps || 0, sess = daySessionSteps(DAY);
+      var html = '<p>A watch counts every step, including the ones in a session you\'ve already ' +
+        'logged. Counting both would pay for the run twice.</p>' +
+        '<p>So steps taken in logged sessions are estimated and taken out. Running uses the cadence ' +
+        'you set here, walking and hiking use 115 a minute, and field and court sports use 80, which ' +
+        'is a guess. Lifting takes out none. The estimate is saved with the session, so changing your ' +
+        'cadence later won\'t change past days.</p>' +
         '<p>Your activity setting already includes some walking, so the first <strong>' +
         g(stepsInSetting()) + ' steps</strong> outside training are in your target before you type ' +
         'anything. Only the steps past that are added.</p>';
       if (tot > 0) html += '<div class="inow"><b>' + g(tot) + '</b> counted, <b>' + g(sess) +
-        '</b> taken during sessions, <b>' + g(dayExtraSteps(DAY)) + '</b> added — worth <b>' +
+        '</b> of them in sessions. <b>' + g(dayExtraSteps(DAY)) + '</b> added, worth <b>' +
         fmtE(stepsKj(dayExtraSteps(DAY)), true) + '</b>.</div>';
       return html;
     }
   },
 
   measured: {
-    t: 'Measured, not estimated',
+    t: 'How this is measured',
     b: function(){
       var a = measured();
-      var html = '<p>Every formula on the previous screen is an estimate. Your own data is not: ' +
-        'average intake, adjusted by the least-squares trend in your weight at <strong>32,200 kJ ' +
-        'per kilogram</strong>, gives the expenditure that actually produced that result. No ' +
-        'equation required, and it beats all three of them.</p>' +
-        '<p>It needs about <strong>ten logged days and three weigh-ins spread over ten days</strong> ' +
-        'before it will say anything, because a short window measures noise. Once it is available it ' +
-        'is worth switching your targets over to — which is what the coach does.</p>';
-      if (a && a.ok) html += '<div class="inow">Measured at <b>' + fmtE(a.tdee, true) +
-        '</b> from <b>' + a.covered + '</b> logged days and <b>' + a.weighins + '</b> weigh-ins.</div>';
+      var html = '<p>This comes from your own diary. It takes your average intake over the last 28 days ' +
+        'and adjusts for what your weight did, at <strong>32,200 kJ per kilogram</strong>. Eat more ' +
+        'than you burn and your weight goes up, so the two together show what you burn.</p>' +
+        '<p>It needs <strong>ten days logged in full, and three weigh-ins across at least ten ' +
+        'days</strong>. It\'s only as good as the logging. Food you leave out makes it read low.</p>' +
+        '<p>To base your target on it, go to <strong>Me</strong>, then <strong>Energy</strong>.</p>';
+      if (a && a.ok) html += '<div class="inow"><b>' + fmtE(a.tdee, true) +
+        '</b> a day, from <b>' + a.covered + '</b> logged days and <b>' + a.weighins + '</b> weigh-ins.</div>';
       return html;
     }
   },
@@ -11688,14 +11683,14 @@ var EXPLAIN = {
     t: 'Why the trend and not the scale',
     b: function(){
       var kg = bodyKg(), last = (S.weights || []).slice(-1)[0];
-      var html = '<p>A scale reading is body mass plus water, gut contents and yesterday. Every ' +
-        'calculation here — resting rate, macro targets, the energy cost of a run or a step — runs ' +
-        'on an <strong>exponentially weighted average with a ten-day half-life</strong> rather than ' +
-        'on the last reading, so a dehydrated post-run weigh-in does not rewrite the day.</p>' +
-        '<p>The half-life is expressed in days, not in readings, so a gap between weigh-ins is ' +
-        'weighted correctly instead of counting as a single step.</p>';
-      if (last) html += '<div class="inow">Last reading <b>' + g(last.kg,1) + ' kg</b>; the trend ' +
-        'everything runs on is <b>' + g(kg,1) + ' kg</b>.</div>';
+      var html = '<p>Your weight moves with water and food in your gut, so one reading doesn\'t say ' +
+        'much. Your resting rate, protein and fat targets, and the cost of runs and steps all use the ' +
+        'trend instead.</p>' +
+        '<p>The trend is a weighted average where a reading\'s pull <strong>halves every ten ' +
+        'days</strong>. Gaps between weigh-ins are allowed for. A reading far from the ones around ' +
+        'it is left out.</p>';
+      if (last) html += '<div class="inow">Last reading <b>' + g(last.kg,1) + ' kg</b>. Trend <b>' +
+        g(kg,1) + ' kg</b>.</div>';
       return html;
     }
   },
@@ -11704,20 +11699,16 @@ var EXPLAIN = {
     t: 'How these are read',
     b: function(){
       return '<p>Targets are the <strong>Nutrient Reference Values for Australia and New Zealand</strong> ' +
-        '(NHMRC), read from your sex and age — both change them. Each nutrient is read against two ' +
-        'numbers at once: the bar runs from zero to the Upper Level with a tick marking the RDI, so ' +
-        'short of target, in range, and over the limit are one glance apart.</p>' +
-        '<p><strong>Some upper limits are narrower than they look.</strong> Magnesium\'s was written ' +
-        'for supplements, niacin\'s for nicotinic acid, B6\'s for supplemental pyridoxine, vitamin ' +
-        'E\'s for alpha-tocopherol. Passing those on food alone does not mean what the number ' +
-        'suggests, so they are shown and never flagged.</p>' +
-        '<p><strong>Vitamin A and folate used to be in that list.</strong> Their limits are written ' +
-        'against preformed retinol and folic acid, and AUSNUT reports both of those separately — so ' +
-        'the RDI is read against retinol equivalents and dietary folate equivalents, while the limit ' +
-        'is checked against the form it was actually set for.</p>' +
-        '<p>FSANZ populates every nutrient for every food, so a low total is a real shortfall rather ' +
-        'than a gap in the data. It still only counts what you logged, and knows nothing about ' +
-        'supplements.</p>' +
+        '(NHMRC), for your sex and age. Where there\'s an upper limit, the bar runs up to it and a tick ' +
+        'marks the target.</p>' +
+        '<p><strong>Some limits only apply to supplements.</strong> That\'s the case for magnesium, ' +
+        'niacin, B6 and vitamin E. The limit is shown, but going past it on food isn\'t flagged.</p>' +
+        '<p><strong>Vitamin A and folate</strong> have limits for one form only: preformed retinol, ' +
+        'and folic acid. The app checks those forms against the limit and the total against the ' +
+        'target.</p>' +
+        '<p>Foods from the FSANZ data have every nutrient filled in. A food you added only has what ' +
+        'was on its label, or what it borrowed from a similar food, so it can make a total look low. ' +
+        'Supplements count if you log them.</p>' +
         '<div class="inow">Read for a <b>' + (S.profile.sex === 'f' ? 'woman' : 'man') + '</b> aged <b>' +
         (+S.profile.age || 30) + '</b>.</div>';
     }
@@ -11726,20 +11717,17 @@ var EXPLAIN = {
   ausnut: {
     t: 'Where the food data comes from',
     b: function(){
-      return '<p>The base is <strong>AUSNUT 2023</strong>, the FSANZ survey database: 3,741 foods, ' +
-        'and unlike a composition table it does not stop at raw commodities — lasagne, pad thai, a ' +
-        'Big Mac, a flat white with reduced-fat milk. The <strong>386 foods from the Australian Food ' +
-        'Composition Database Release 3</strong> that AUSNUT has no entry for are carried over, so ' +
-        'nothing is lost. The two are matched on the public food key they share, not on the name.</p>' +
+      return '<p>Most of it is <strong>AUSNUT 2023</strong>, the FSANZ survey database: 3,741 foods, ' +
+        'including meals like lasagne, pad thai and a Big Mac. Another <strong>386</strong> come from ' +
+        'the <strong>Australian Food Composition Database, Release 3</strong>, where AUSNUT has no ' +
+        'entry. The app adds 26 worked out from those, and each one says so.</p>' +
         '<div class="irow"><b>Solids</b><span>per 100 g</span></div>' +
-        '<div class="irow"><b>The 348 foods FSANZ measures by volume</b><span>per 100 mL</span>' +
-          '<em>Drinks, milks, oils, stock — the honest basis for a drink, since a schooner is 425 mL ' +
-          'and not 425 g. Converted with each food\'s own specific gravity.</em></div>' +
-        '<div class="irow"><b>Energy</b><span>with dietary fibre</span>' +
-          '<em>The label figure.</em></div>' +
-        '<p style="margin-top:10px">Household portions come from AUSNUT\'s own measures file wherever ' +
-        'it has them — 2,604 of the foods — with a rule table behind it for the rest and for the local ' +
-        'sizes the survey never recorded. AUSNUT has no schooner, middy or pint.</p>' +
+        '<div class="irow"><b>348 drinks, milks, oils and stocks</b><span>per 100 mL</span>' +
+          '<em>Converted with each one\'s own density.</em></div>' +
+        '<div class="irow"><b>Energy</b><span>includes fibre</span>' +
+          '<em>The same basis as an Australian label.</em></div>' +
+        '<p style="margin-top:10px">2,604 of the foods have household portions from AUSNUT. The rest ' +
+        'use typical sizes, and so do schooners, middies and pints, which AUSNUT doesn\'t list.</p>' +
         '<div class="inow"><b>' + g(allFoods().length) + '</b> foods loaded' +
         (imported.length ? ', including <b>' + g(imported.length) + '</b> imported' : '') + '.</div>';
     }
@@ -11748,22 +11736,17 @@ var EXPLAIN = {
   off: {
     t: 'About Open Food Facts',
     b: function(){
-      return '<p>FSANZ covers named products where the survey met them, not the whole branded shelf ' +
-        'at Coles. <strong>Open Food Facts</strong> is the open, barcode-level database that fills ' +
-        'the rest — filter it by brand or country on their advanced search, download the result as ' +
-        'CSV, and load it here. Tab-separated exports, sodium in grams and salt-only rows are all ' +
-        'handled.</p>' +
-        '<p>It is crowd-sourced, so coverage is patchy and the odd entry is wrong. Imports land under ' +
-        'their own <strong>Packaged</strong> category so FSANZ numbers stay visually distinct from ' +
-        'crowd-sourced ones. For a single item the panel on the box beats any database — use ' +
-        '<strong>New food</strong>.</p>' +
-        '<p>A lookup is always offered: a button under the search results, one request, on your ' +
-        'tap, carrying the search text and nothing else. No account, no identifier, no history. ' +
-        'Nothing is ever sent as you type — their API allows about ten searches a minute per ' +
-        'person, and typing would blow through that in a sentence. Anything you pick is written to ' +
-        'this device, so the same product never needs a second request, and with no signal the app ' +
-        'carries on with what it already has.</p>' +
-        '<p>Product data used under the <strong>Open Database License</strong>.</p>' +
+      return '<p>FSANZ covers some branded products but not the whole shelf at Coles. ' +
+        '<strong>Open Food Facts</strong> is an open database of packaged food, listed by barcode. ' +
+        'The public fills it in, so some entries are missing or wrong. If you have the pack, scan its ' +
+        'nutrition panel instead.</p>' +
+        '<p>Search it from the button under your results, or by scanning a barcode. It sends the ' +
+        'search text or the barcode and nothing about you, and never while you\'re typing. Anything ' +
+        'you pick is saved on this device, so it works with no signal next time.</p>' +
+        '<p>To load a lot at once, filter by brand or country in their advanced search, download the ' +
+        'CSV and choose it here. Those foods go under <strong>Packaged</strong>, apart from the ' +
+        'FSANZ ones.</p>' +
+        '<p>Product data is used under the <strong>Open Database License</strong>.</p>' +
         '<div class="inow">' + g(allFoods().length) + ' foods on this device' +
         (imported.length ? ', <b>' + g(imported.length) + '</b> of them imported' : '') +
         '.</div>';
@@ -11774,20 +11757,18 @@ var EXPLAIN = {
     t: 'Where your data lives',
     b: function(){
       var signed = !!(auth && auth.access_token);
-      return '<p>On this device first and always. The app is fully usable with no account and no ' +
-        'signal, and nothing leaves the browser unless you sign in.</p>' +
-        '<p>Signing in also keeps it on a server, so a new phone or a laptop picks up where you left ' +
-        'off. The sync is a <strong>two-way merge, per row, newest wins</strong> — a day edited on ' +
-        'the phone and a different day edited on the laptop both survive; the same day edited on both ' +
-        'keeps the later one. Days, weigh-ins and your own foods are each their own row, so a ' +
-        'conflict is scoped to the thing that actually conflicts rather than to the whole history.</p>' +
-        '<p>Bulk CSV imports stay local. They are a convenience cache, not your data, and thousands ' +
-        'of rows do not belong on a server.</p>' +
-        '<p>Every table is protected by row-level security keyed to the signed-in user. The ' +
-        'publishable key in the source is meant to be public; that is what makes it safe.</p>' +
+      return '<p>Your diary is kept on this device. You don\'t need an account or a signal, and it isn\'t ' +
+        'sent anywhere unless you sign in.</p>' +
+        '<p>Sign in and a copy goes on a server too, so a new phone or a laptop can pick it up. ' +
+        'Changes go both ways. If you edit different days on two devices, both are kept. If you edit ' +
+        'the same day on both, <strong>the later edit wins</strong>. Weigh-ins and your own foods work ' +
+        'the same way.</p>' +
+        '<p>Foods imported from a CSV stay on this device.</p>' +
+        '<p>The server only gives your data to your account, and to a coach if you choose one and ' +
+        'they accept.</p>' +
         '<div class="inow">' + (signed
-          ? 'Signed in, so this device and the server both hold it.'
-          : 'Not signed in. This browser is the only copy. <b>Copy backup</b> below is the whole of it.') +
+          ? 'You\'re signed in, so this device and the server both have it.'
+          : 'You\'re not signed in, so this browser has the only copy. Use <b>Copy backup</b> below to keep another.') +
         '</div>';
     }
   }
@@ -15516,7 +15497,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-101';
+var APP_VERSION = '2026.12.28-102';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
