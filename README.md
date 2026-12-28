@@ -1026,7 +1026,8 @@ gap between weigh-ins is weighted correctly instead of counting as a single step
 
 **A reading far from the last few is questioned as you save it.** 85 typed for 75 would
 move every target. The form compares it with the middle of the three closest weigh-ins and
-allows 4%, plus 1% for each week since the closest. Pressing Record again keeps it.
+allows 4%, plus 1% for each week since the closest. Pressing Record again keeps it, and it
+joins the trend once later weigh-ins agree with it.
 
 ### Fuel around training
 
@@ -1866,7 +1867,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-Two hundred and eighteen tests in eighteen files, about half a minute. On a machine that
+Two hundred and twenty-three tests in nineteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1896,6 +1897,7 @@ passed.
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 | `update.test.mjs` | 8 | Opening with the site unreachable, a new build being offered and taken, a broken build being replaced, and bad responses never replacing the held copy. Runs against a small local web server, because a service worker needs a real address. |
+| `weighin.test.mjs` | 5 | The weigh-in form questioning a figure that looks like a slipped digit, once, and leaving ordinary ones alone. |
 | `push.test.mjs` | 13 | Reminders: what turning them on, changing them and signing out send; a refused permission; a phone that changed its address; and what a push and a tap do. The push service is a stand-in. |
 
 **Sync is tested against a stand-in server**, `FakeServer` in `tests/lib.mjs`. It is

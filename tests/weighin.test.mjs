@@ -50,3 +50,13 @@ app('a bad reading already saved does not make good ones look wrong', async ({ o
   await seed(page, [[1, 85], [8, 74.2], [9, 75]]);
   assert.equal((await record(page, 74)).saved, 74);
 });
+
+app('an odd reading kept on purpose is saved but left out of the trend for now', async ({ open }) => {
+  const page = await open();
+  await seed(page, [[1, 74.4], [4, 74.2], [8, 75]]);
+  const before = await page.evaluate(() => bodyKg());
+  await record(page, 85);
+  assert.equal((await record(page)).saved, 85);
+  assert.equal(await page.evaluate(() => bodyKg()), before);
+  assert.match(await page.evaluate(() => el('toast').textContent), /once later weigh-ins agree/);
+});

@@ -15747,7 +15747,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-96';
+var APP_VERSION = '2026.12.28-97';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -17085,7 +17085,10 @@ function bind(){
     save();
     ['wl-kg','wl-bf','wl-smm','wl-bone','wl-water'].forEach(function(i){ el(i).value = ''; });
     renderAll();
-    toast('Weigh-in recorded.');
+    /* Kept, but the trend waits for its neighbours to agree with it. */
+    var ws = S.weights.slice().sort(function(a, b){ return a.d < b.d ? -1 : 1; });
+    toast(oddWeight(ws, ws.findIndex(function(w){ return w.d === DAY; }))
+      ? 'Recorded. It counts once later weigh-ins agree.' : 'Weigh-in recorded.');
   });
 
   /* data */
