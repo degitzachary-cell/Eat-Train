@@ -9170,6 +9170,21 @@ function workoutSteps(w){
   if (/run|jog/i.test(w.name || '')) return Math.round((w.mins || 0) * cad);
   return 0;
 }
+/* Steps a minute for the activities under Other that a watch counts and the
+   name test above misses: it looks for "hike" and the list says "Hiking", and
+   it knows no sports at all. Read once, when an activity is logged, and stored
+   with it — an entry already in the diary keeps the number it was logged with.
+   Hiking takes the walking cadence. The sports figure is an assumption, not a
+   measurement, set low because play stops and starts: better to leave a few
+   steps in than to take out ones that were walked elsewhere. */
+var SPORT_CADENCE = 80;
+var SPORTS_ON_FOOT = ['Football (soccer)', 'AFL', 'Rugby', 'Touch football', 'Netball',
+                      'Basketball', 'Tennis, singles', 'Tennis, doubles'];
+function activitySteps(name, mins){
+  if (/^Hiking/.test(name)) return Math.round(mins * WALK_CADENCE);
+  if (SPORTS_ON_FOOT.indexOf(name) >= 0) return Math.round(mins * SPORT_CADENCE);
+  return workoutSteps({name:name, type:'cardio', mins:mins});
+}
 function daySessionSteps(iso){
   return dayRO(iso).workouts.reduce(function(a, w){ return a + workoutSteps(w); }, 0);
 }
@@ -10789,6 +10804,12 @@ function parsePace(s){
     var m = parseFloat(p[0]), sec = parseFloat(p[1]);
     if (isFinite(m) && isFinite(sec)) return m * 60 + sec;
   }
+  /* h:mm:ss, which is what the recorded-time fields ask for. Without this
+     parseFloat() below stopped at the first colon and 1:02:00 was a minute. */
+  if (p.length === 3){
+    var h = parseFloat(p[0]), mm = parseFloat(p[1]), ss = parseFloat(p[2]);
+    if (isFinite(h) && isFinite(mm) && isFinite(ss)) return h * 3600 + mm * 60 + ss;
+  }
   var n = parseFloat(t);
   return isFinite(n) ? n * 60 : null;      // bare number read as minutes
 }
@@ -10868,11 +10889,18 @@ function showPane(){
 }
 var EX_METS = [['Bodyweight strength',5.0],['Heavy strength',6.0],['Core',3.8],
                ['Plyometrics',8.0],['Burpees',8.0],['Kettlebell',9.8]];
-/* Compendium of Physical Activities values. Resistance training runs 3.5 for
-   light effort to 6.0 for a hard compound session; a circuit that keeps the
+/* Compendium of Physical Activities values. A general session of several
+   exercises, 8 to 15 reps, rests included, is 3.5, so that is the default. Its
+   5.0 is for squats and deadlifts, and 6.0 for vigorous lifting. A circuit that keeps the
    heart rate up sits between 7.2 and 10, which is the range a Hyrox or a
    station workout actually lives in. */
-var LIFT_METS = [['light','Light',3.5],['moderate','Moderate',5.0],['heavy','Heavy',6.0]];
+var LIFT_METS = [['normal','Normal',3.5],['hard','Hard',5.0],['heavy','Very hard',6.0]];
+/* The choice is remembered between sessions, and until build 95 the first two
+   were called light and moderate. Both now open on the default. */
+function liftEffort(){
+  var id = saved('lift.effort', 'normal');
+  return LIFT_METS.some(function(m){ return m[0] === id; }) ? id : 'normal';
+}
 var HYB_METS  = [['moderate','Moderate',7.2],['hard','Hard',8.5],['allout','All out',10.0]];
 function metOf(table, id){
   for (var i = 0; i < table.length; i++) if (table[i][0] === id) return table[i][2];
@@ -10989,7 +11017,9 @@ function renderRunFields(){
       fld('lmin', 'Minutes', 'number', saved('lift.lmin', '50')) + '</div>' +
       sub('Effort') +
       toggle('lmet', 'lmet', LIFT_METS.map(function(m){ return [m[0], m[1]]; }),
-             saved('lift.effort', 'moderate')) +
+             liftEffort()) +
+      '<p class="hint">Normal is sets with rests between. Hard is mostly squats and deadlifts. Very hard is ' +
+      'heavy work with little rest.</p>' +
       '<p class="hint">Log what you lifted underneath — that is for watching the numbers move.</p>';
   }
 
@@ -11039,9 +11069,10 @@ function buildRun(){
   if (t === 'lift'){
     var lm = parseFloat(runVal('lmin', 0)) || 0;
     var lsel = el('rf-lmet') && el('rf-lmet').querySelector('[aria-pressed="true"]');
-    var lid = lsel ? lsel.dataset.lmet : 'moderate';
+    var lid = lsel ? lsel.dataset.lmet : 'normal';
+    var lname = LIFT_METS.filter(function(m){ return m[0] === lid; })[0][1].toLowerCase();
     blocks.push({kind:'ex', label:'Lifting', mins:lm, km:0, met:metOf(LIFT_METS, lid)});
-    parts.push(Math.round(lm) + ' min, ' + lid + ' effort');
+    parts.push(Math.round(lm) + ' min, ' + lname + ' effort');
   }
 
   if (t === 'hyb'){
@@ -11127,21 +11158,37 @@ function buildRun(){
   var kj = 0, mins2 = 0, km2 = 0;
   blocks.forEach(function(b){ b.kj = blockKj(b); kj += b.kj; mins2 += b.mins || 0; km2 += b.km || 0; });
 
-  /* A watch beats a plan. Net running cost is near enough proportional to
-     distance, so scaling the moving blocks by the measured ratio prices the
-     ground the plan never described — the jog to the start line, the carry
-     that travels, a warm up quicker than the one you typed. */
   /* Reconcile the plan against what the device actually recorded. Extra time
      and distance become their own block, priced at the pace they imply. When
-     the plan describes more than was recorded, that is reported rather than
-     quietly corrected — the protocol varies, and a stated discrepancy is more
-     use than a silent adjustment. */
+     the plan covers more ground than was recorded, the moving blocks are
+     scaled down to the distance that was: net running cost is near enough
+     proportional to distance, and ground nobody covered costs nothing. Either
+     way the note under the total says what was done. */
   var actual = parseFloat(runVal('actual', '')) || 0;
   var actualMin = (parsePace(runVal('actualt', '')) || 0) / 60;
   var planned = km2, plannedMin = mins2, gap = null, over = null;
   if (actual > 0 || actualMin > 0){
     var dKm  = actual > 0 ? actual - planned : 0;
-    var dMin = actualMin > 0 ? actualMin - plannedMin : 0;
+    var cut = 0;
+    if (dKm < -0.02){
+      var share = actual / planned;
+      kj = 0; mins2 = 0;
+      blocks.forEach(function(b){
+        if (b.km > 0){
+          b.km *= share; b.mins *= share;
+          /* The climb was typed in metres and was climbed whatever the
+             distance, so the grade steepens as the distance shrinks. */
+          if (b.grade) b.grade /= share;
+          var was = b.kj;
+          b.kj = blockKj(b);
+          cut += was - b.kj;
+        }
+        kj += b.kj; mins2 += b.mins || 0;
+      });
+    }
+    /* Time is compared with what is left after that, so a run stopped early
+       is not also reported as one that finished ahead of schedule. */
+    var dMin = actualMin > 0 ? actualMin - mins2 : 0;
 
     if (dKm > 0.02 || dMin > 0.05){
       var gKm = Math.max(dKm, 0), gMin = Math.max(dMin, 0);
@@ -11163,7 +11210,7 @@ function buildRun(){
       blocks.push(gap);
       kj += gap.kj;
     }
-    if (dKm < -0.02 || dMin < -0.05) over = {km:-Math.min(dKm,0), mins:-Math.min(dMin,0)};
+    if (dKm < -0.02 || dMin < -0.05) over = {km:-Math.min(dKm,0), mins:-Math.min(dMin,0), kj:cut};
 
     if (actual > 0) km2 = actual;
     if (actualMin > 0) mins2 = actualMin;
@@ -11195,7 +11242,14 @@ function updateRun(){
   if (r.gap || r.over){
     recon = 'Recorded <strong>' + g(r.km,2) + ' km in ' + fmtDur(r.mins) + '</strong>; the plan ' +
       'describes ' + g(r.planned,2) + ' km in ' + fmtDur(r.plannedMin) + '. ';
-    if (r.gap && r.gap.km > 0.02 && r.gap.mins > 0.05 && !r.over)
+    if (r.over && r.over.km > 0.02){
+      recon += 'You covered less than the plan describes, so ' + fmtE(r.over.kj, true) +
+        ' came off and the session is priced on the distance you recorded.';
+      if (r.gap)
+        recon += ' The other ' + g(r.gap.mins,1) + ' min covered no ground, so it costs nothing ' +
+          'beyond your baseline.';
+    }
+    else if (r.gap && r.gap.km > 0.02 && r.gap.mins > 0.05 && !r.over)
       recon += 'The extra ' + g(r.gap.km,2) + ' km over ' + g(r.gap.mins,1) +
         ' min works out at ' + fmtPace(r.gap.pace) + '/km, priced as ' +
         (r.gap.kind === 'walk' ? 'walking' : 'running') + ' — ' + fmtE(r.gap.kj, true) + '.';
@@ -11205,10 +11259,8 @@ function updateRun(){
     else if (r.gap)
       recon += 'The extra ' + g(r.gap.mins,1) + ' min covered no ground, so it costs nothing ' +
         'beyond your baseline.';
-    else
-      recon += 'You covered less than the plan describes, so nothing was added.';
     if (r.over && r.over.mins > 0.05)
-      recon += ' It also ran ' + g(r.over.mins,1) + ' min quicker than planned, which usually ' +
+      recon += ' It ran ' + g(r.over.mins,1) + ' min quicker than planned, which usually ' +
         'means a rep or warm-up pace was a touch off.';
     recon += '<br>';
   }
@@ -11453,13 +11505,13 @@ var EXPLAIN = {
         'only accounts for the running it describes — the jog between rep starts, the drills, the ' +
         'ground covered during a carry are all real and invisible to it. Whatever the device saw ' +
         'beyond the plan becomes its own block at the pace those leftover minutes imply. When the ' +
-        'plan describes <em>more</em> than was recorded, that is reported rather than quietly ' +
-        'corrected.</p>';
+        'plan covers <em>more</em> ground than was recorded, the session is priced on the recorded ' +
+        'distance and the note says how much came off.</p>';
       var comp = '<p>A <strong>compromised</strong> recovery puts a strength or plyometric effort ' +
         'between reps instead of a rest, priced by MET for its duration. The sets are paused-belt ' +
         'time and earn no distance; the walk after each one runs on the belt and does.</p>';
-      var lift = '<p><strong>Strength</strong> is priced by MET for the time under the bar — 3.5, 5.0 ' +
-        'and 6.0 for light, moderate and heavy, from the Compendium of Physical Activities. The sets ' +
+      var lift = '<p><strong>Strength</strong> is priced by MET for the whole session, rests included — 3.5 ' +
+        'for a normal one, 5.0 for hard and 6.0 for very hard, from the Compendium of Physical Activities. The sets ' +
         'you log underneath are for watching the numbers move; their cost is already in the session, ' +
         'so adding them does not change your budget.</p>';
       var hyb = '<p>A <strong>hybrid</strong> — a Hyrox, a circuit — is two things at once, and the ' +
@@ -14964,7 +15016,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-93';
+var APP_VERSION = '2026.12.28-95';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16188,7 +16240,7 @@ function bind(){
     var inten = +el('w-int').value || 1;
     if (!a || mins <= 0){ toast('Enter how many minutes.'); return; }
     day(DAY).workouts.push({name:a[0], type:'cardio', mins:mins,
-      met:a[1] * inten, kj:workoutKj(a[1], mins, inten)});
+      met:a[1] * inten, kj:workoutKj(a[1], mins, inten), steps:activitySteps(a[0], mins)});
     save(); renderAll();
     toast(a[0] + ' logged');
   });

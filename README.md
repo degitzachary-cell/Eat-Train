@@ -755,8 +755,9 @@ and a leftover distance would override the next one.
 
 ### Lifting
 
-**Strength** is minutes and an effort — light, moderate, heavy — priced at 3.5, 5.0 and
-6.0 METs from the Compendium of Physical Activities. Underneath it, the sets: exercise,
+**Strength** is minutes and an effort — normal, hard, very hard — priced at 3.5, 5.0 and
+6.0 METs from the Compendium of Physical Activities. Its 3.5 is a general session with
+rests, which is why that is the default; its 5.0 is for squats and deadlifts. Underneath it, the sets: exercise,
 sets, reps, kilograms. Those are kept so you can watch the numbers move and do not touch
 your budget, because the time under the bar has already been paid for above them.
 
@@ -802,9 +803,9 @@ for the running it describes — jogging between rep starts, drills, and ground 
 during a loaded carry are all real distance it cannot see. Whatever the device recorded beyond
 what the plan describes becomes its own block, priced at the pace those leftover
 minutes and kilometres imply — walking if that is what it works out to, standing if no
-ground was covered. When the plan describes *more* than was recorded, that is reported
-rather than quietly corrected, because a stated discrepancy is more use than a silent
-adjustment when the protocol varies session to session.
+ground was covered. When the plan covers *more* ground than was recorded, the running
+is scaled down to the recorded distance, and the note under the total says how much came
+off. Any climb is kept whole. Recorded time is read as `h:mm:ss`, `mm:ss` or plain minutes.
 
 Afterburn (EPOC) is an optional flat 6%, off by default. It is real after hard
 sessions but too variable to state precisely, so it is a labelled choice rather than
@@ -816,6 +817,11 @@ A watch counts every step, training included, and the session is already priced 
 full — so counting both pays for the run twice. Steps taken during logged sessions are
 estimated from cadence and taken back out of the daily total; only what is left is
 added. On an hour-long run that correction is worth over a thousand kilojoules.
+
+Under **Other**, walks, hikes and runs take their steps out, and so do football, AFL, rugby,
+touch, netball, basketball and tennis. The sports use 80 steps a minute, which is an
+assumption set low on purpose, not a measurement. Dancing, skipping, the cross trainer and
+housework are not corrected.
 
 Cadence sets the estimate and is adjustable. The figure is stored with the session when
 you log it, so changing cadence later does not rewrite your history.
@@ -1802,7 +1808,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and seventy-four tests in sixteen files, about half a minute. On a machine that
+A hundred and eighty-three tests in seventeen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1820,6 +1826,7 @@ passed.
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 20 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
+| `sessions.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `training.test.mjs` | 3 | The session form: the last pace offered again, and the last recorded distance, time and elevation not. |
 | `midnight.test.mjs` | 3 | The app left open past midnight: today moving on, a past day staying put, and a sheet that points at an entry holding the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
