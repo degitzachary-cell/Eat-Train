@@ -1816,7 +1816,7 @@ passed.
 | `coach.test.mjs` | 11 | The target arithmetic, macros, the check-in's gates and its cap, the rest-day base, and the one-off repair of the bad seed. |
 | `foods.test.mjs` | 18 | That the food table parses to the counts this file quotes, portions, liquids, the derived and Eating out foods, and search ranking including the per-meal history. |
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
-| `training.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
+| `sessions.test.mjs` | 9 | Entering a session: the lifting prices, recorded time and distance against the plan, in both directions, and which activities take their steps out of the day. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
 | `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
