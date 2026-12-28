@@ -113,11 +113,17 @@ export class FakeServer {
     this.t = { et_days: new Map(), et_weights: new Map(), et_foods: new Map(),
                et_recipes: new Map(), et_profile: new Map() };
     this.log = [];
+    this.rpc = {};          // database functions, by name: args => answer, or throw
   }
   static pk = { et_days: 'd', et_weights: 'd', et_foods: 'name', et_recipes: 'rid', et_profile: 'user_id' };
 
   handle(path, opt) {
     const [table, query = ''] = path.split('?');
+    if (table.startsWith('rpc/')) {
+      const fn = this.rpc[table.slice(4)];
+      if (!fn) throw new Error('Could not find the function');
+      return JSON.parse(JSON.stringify(fn((opt && opt.body) || {})));
+    }
     const rows = this.t[table];
     if (!rows) return [];
     const method = (opt && opt.method) || 'GET';
