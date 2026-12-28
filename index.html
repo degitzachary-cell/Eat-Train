@@ -1257,6 +1257,7 @@ body.dragging{cursor:grabbing}
       <label class="f"><span>Body water %</span><input type="number" id="wl-water" inputmode="decimal" min="20" max="80" step="0.1"></label>
       <div></div>
     </div>
+    <p class="hint" id="wl-odd" role="alert" style="color:var(--warn);margin:10px 0" hidden></p>
     <button class="btn" id="wl-save">Record for <span id="wl-date">today</span></button>
     <p class="hint">Blank fields carry the last value forward. Saving also updates your markers,
       so the next day's numbers use it.</p>
@@ -9110,6 +9111,22 @@ function bodyKg(){
   if (!s.length) return +S.profile.wt || 0;
   return s[s.length - 1].trend;
 }
+/* What a new reading would be expected to be near, when it is nowhere near it.
+   A slipped digit is worth one question at the moment it is typed: 85 for 75
+   moves every target until somebody spots it in the history. The middle of the
+   three closest weigh-ins is the yardstick, so one bad reading already in there
+   cannot make the good ones look wrong. The room allowed is 4%, plus 1% for
+   each week since the closest, because people do lose weight between them. */
+function unlikeWeight(kg, iso){
+  var near = (S.weights || []).filter(function(w){ return +w.kg > 0 && w.d !== iso; })
+    .sort(function(a, b){ return Math.abs(daysBetween(a.d, iso)) - Math.abs(daysBetween(b.d, iso)); })
+    .slice(0, 3);
+  if (!near.length) return null;
+  var ks = near.map(function(w){ return +w.kg; }).sort(function(a, b){ return a - b; });
+  var mid = ks.length === 2 ? +near[0].kg : ks[ks.length >> 1];
+  var weeks = Math.abs(daysBetween(near[0].d, iso)) / 7;
+  return Math.abs(kg - mid) > mid * (0.04 + 0.01 * weeks) ? mid : null;
+}
 /* Rate of change in kg per week, from the trend rather than the readings. */
 function trendRate(days){
   var s = trendSeries();
@@ -15730,7 +15747,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-96';
+var APP_VERSION = '2026.12.28-97';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -17038,9 +17055,23 @@ function bind(){
     var b = ev.target.closest('[data-goal]'); if (!b) return;
     S.profile.goal = b.dataset.goal; save(); renderAll();
   });
+  function settleWeighIn(){
+    delete el('wl-save').dataset.sure;
+    el('wl-odd').hidden = true;
+  }
+  el('wl-kg').addEventListener('input', settleWeighIn);
   el('wl-save').addEventListener('click', function(){
     var kg = +el('wl-kg').value || 0;
     if (kg <= 0){ toast('Enter a weight.'); return; }
+    var odd = unlikeWeight(kg, DAY), key = DAY + ' ' + kg;
+    if (odd !== null && el('wl-save').dataset.sure !== key){
+      el('wl-save').dataset.sure = key;
+      el('wl-odd').textContent = 'You have been around ' + g(odd,1) + ' kg. If ' + g(kg,1) +
+        ' is right, press Record again.';
+      el('wl-odd').hidden = false;
+      return;
+    }
+    settleWeighIn();
     function opt(id){ var v = el(id).value; return v === '' ? null : +v; }
     var bf = opt('wl-bf'), smm = opt('wl-smm'), bone = opt('wl-bone'), water = opt('wl-water');
     S.weights = S.weights.filter(function(w){ return w.d !== DAY; });
@@ -17054,7 +17085,10 @@ function bind(){
     save();
     ['wl-kg','wl-bf','wl-smm','wl-bone','wl-water'].forEach(function(i){ el(i).value = ''; });
     renderAll();
-    toast('Weigh-in recorded.');
+    /* Kept, but the trend waits for its neighbours to agree with it. */
+    var ws = S.weights.slice().sort(function(a, b){ return a.d < b.d ? -1 : 1; });
+    toast(oddWeight(ws, ws.findIndex(function(w){ return w.d === DAY; }))
+      ? 'Recorded. It counts once later weigh-ins agree.' : 'Weigh-in recorded.');
   });
 
   /* data */
