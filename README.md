@@ -1368,6 +1368,14 @@ and it does not apply when the account's profile has no weight in it, so a new a
 or one emptied by the old fault, is still filled from the device. After its first sync a
 device is an ordinary one and its later changes win on their timestamps as before.
 
+**One device, two accounts.** Signing out leaves the diary on the device. `S.owner`
+records which account it was last synced with, and when a different one signs in the whole
+diary is set aside under `eatandtrain.v1.<account id>` and comes back, unsynced changes
+included, when its own account does. Until build 92 the second account took the first
+one's diary as its own and uploaded it. A diary no account has claimed is uploaded by the
+first sign-in, as before. One synced before `owner` existed is identified by its rows: if
+the account has none of them under the same timestamps, the diary is someone else's.
+
 **It never deletes by omission.** A device with nothing on it has nothing to push, so an
 empty phone cannot wipe a full server. That property is what makes a reinstall
 recoverable.
@@ -1668,7 +1676,7 @@ Anthropic key is a change to one secret in Supabase and needs no deploy.
 
 ## State on the device
 
-Three local-storage keys. **They are still called `eatandtrain.*`**, from before the app
+Three local-storage keys, plus `eatandtrain.v1.<account id>` for any diary set aside when another account signed in. **They are still called `eatandtrain.*`**, from before the app
 was renamed, and that is deliberate: renaming them would orphan every existing install's
 data. Do not tidy them up.
 
@@ -1689,6 +1697,7 @@ JSON object:
 | `recipeGone`, `weightGone`, `foodGone` | deletion notes: id → time |
 | `imported` | bulk-imported products, as raw table lines |
 | `ui` | interface choices and one-off migration flags |
+| `owner` | the account this diary was last synced with |
 | `profileU`, `lastSync`, `offRoute` | bookkeeping |
 
 A logged entry carries its own numbers — energy, macros and all 27 micronutrients — plus
@@ -1783,7 +1792,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and fifty-nine tests in thirteen files, about half a minute. On a machine that
+A hundred and sixty-six tests in fourteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1803,6 +1812,7 @@ passed.
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
+| `accounts.test.mjs` | 7 | Two accounts on one device: nothing crossing over, unsynced changes surviving, first sign-in still uploading, devices last synced before the owner was recorded, a full device, and a sign-out mid-sync. |
 | `coaching.test.mjs` | 8 | Choosing a coach in setup and under Me, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
 | `newfood.test.mjs` | 10 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, and late answers after closing. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
