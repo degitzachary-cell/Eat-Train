@@ -35,7 +35,7 @@ what is not tested, and what is unfinished.
    [Live lookup](#live-lookup) · [Bulk import](#bulk-import)
 4. [Water](#water) · [Running](#running) · [Moving food between meals](#moving-food-between-meals) ·
    [Vitamins and minerals](#vitamins-and-minerals) · The ⓘ
-5. [Coach](#coach) · [The coach report](#the-coach-report) · [Recipes](#recipes) ·
+5. [Coach](#coach) · [The coach report](#the-coach-report) · [Coaching](#coaching) · [Recipes](#recipes) ·
    [How the energy maths works](#how-the-energy-maths-works)
 6. [Sync](#sync) · [Your data](#your-data)
 7. [Operating it](#operating-it) · [Architecture](#architecture) ·
@@ -129,12 +129,13 @@ mine — anyone else opening it got a 32-year-old, 178 cm, 82 kg male and a set 
 numbers that looked authoritative and belonged to someone else. Setup asks instead,
 and will not hand over a number until it has enough to compute one honestly.
 
-Four screens. **You** takes sex, age, height and weight, and nothing continues until
+Five screens. **You** takes sex, age, height and weight, and nothing continues until
 all four are in — sex and age also pick the Australian NRV band for the vitamin and
 mineral targets, which differ by both. **Scale numbers** takes body fat, muscle mass
 and bone mass off a Garmin Index S2 or similar, all optional and openly skippable,
 because an invented body-fat number is worse than none. **Your day** takes the
-non-exercise activity level and the goal. Then it shows you the answer: resting rate,
+non-exercise activity level and the goal. **Your coach** is for anyone working with one,
+and is skipped in a tap by everyone else — see [Coaching](#coaching). Then it shows you the answer: resting rate,
 baseline expenditure, today's target, and which of the three models produced it —
 tissue-level if you gave it the scale numbers, Katch-McArdle on body fat alone,
 Mifflin-St Jeor otherwise.
@@ -1046,8 +1047,42 @@ The control bar is a flex row beneath the scroller and not a fixed child of it:
 `position: fixed` inside an element with momentum scrolling is unreliable on iOS, and
 the buttons were unreachable.
 
-Coaches generating reports for the athletes they are linked to is designed and not
-built; see [Unfinished](#unfinished).
+A coach makes the same report for someone who shares with them; see
+[Coaching](#coaching).
+
+## Coaching
+
+A person, as opposed to the weekly adjustment above, which is also called the coach.
+
+**Choosing one.** Setup ends with a list of coaches by name, and the same list is on
+**Me → You** for anyone already set up. Picking a name shares nothing. The app then asks
+for your name, says what that coach will see, and shares when you press the button that
+says so. One coach each. **Stop sharing** is in the same place and takes effect at once,
+because the server checks on every read. It needs an account: someone setting up without
+one is offered sign-in, and is brought back to the question afterwards.
+
+**What a coach sees.** Name, email, body details, all weigh-ins, and the last 90 days of
+diary. Not saved foods, recipes or searches. They can read it and not change it.
+
+**The coach's side.** An account the server knows as a coach gets a **My diary /
+Coaching** switch in the header, and nobody else does. Coaching lists their people, with
+how many of the last seven days each logged and when they last did. Opening one gives an
+*Overview* of the last seven full days, the *Diary* a day at a time, and the *Report*.
+Energy is in the coach's own unit, except in the report, which is always in Calories.
+
+**Two safeguards in the page.** The energy model and the report read the global `S`, so
+`coRead()` lends them the client's data for one synchronous call and puts the coach's
+back; `save()` and `persist()` do nothing while it is out. And a client's data is written
+by someone else and shown on a page that holds the coach's session, so `coClean()` takes
+the markup out of it on the way in, as well as each screen escaping what it prints.
+
+**Adding a coach** is one row, typed into the Supabase SQL editor and kept out of this
+public repository:
+
+    insert into public.et_coaches (email, name) values ('<address>', '<name>');
+
+The address must be the one they sign in with, in lower case. Deleting the row ends every
+share with them.
 
 ## Recipes
 
@@ -1363,7 +1398,8 @@ Each list of notes is capped at 200, oldest first out.
 
 ### Security
 
-Every table is protected by row-level security keyed to the signed-in user. The
+Every diary table is protected by row-level security keyed to the signed-in user, and a
+coach reads one only through a function that checks the person is sharing with them. The
 publishable key in the source is meant to be public; RLS is what makes that safe. A
 caller who is not signed in can neither read nor write any of it.
 
@@ -1445,6 +1481,7 @@ sign-in, and the product lookup fails with a message.
 | `tools/foodmap.json` | Pins each ingredient phrase in `recipes.json` to a public food key. |
 | `tools/build_recipes.mjs` → `tools/recipes.built.json` | Resolves keys and checks each recipe against the macros it claims. |
 | `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
+| `tools/db/coaches.sql` | The coach tables and functions, as applied to Supabase. `coaches.test.sh` beside it runs them on a throwaway Postgres and tries to get past them. |
 | `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
 | `tests/*.test.mjs` | The test suite, one file per area. See [Testing](#testing). |
 | `tests/lib.mjs` | What the tests share: opening the app, and the stand-in server that sync runs against. |
@@ -1503,7 +1540,7 @@ service worker, which a file on disk does not need.
 Project `lsrxqviwgqjpuzzcqcpu`, at `https://lsrxqviwgqjpuzzcqcpu.supabase.co`.
 
 > **This project is shared with a second, unrelated app** — a coaching and Strava
-> product. TrueCount owns the five `et_` tables and the `off-lookup` function, and
+> product. TrueCount owns the seven `et_` tables, the `et_` functions and the `off-lookup` function, and
 > shares `claude-proxy`. It has nothing to do with `activities`, `calendar_markers`,
 > `coach_athletes`, `coach_plans`, `monthly_summaries`, `profiles`, `push_subscriptions`,
 > `session_logs`, `strava_tokens` or `workout_templates`, nor with the functions
@@ -1532,8 +1569,12 @@ auth.uid())` for both reading and writing. `et_recipes` carries four — select,
 update, delete — each on `user_id = auth.uid()`. The effect is the same; the form
 differs because it was written later.
 
+`et_coaches` (`id`, `email`, `name`) and `et_coach_links` (`user_id`, `coach_id`, `name`,
+`since`) have no policies and no grants. They are reached only through four functions:
+`et_coach_state`, `et_choose_coach`, `et_coach_people` and `et_coach_person`.
+
 Migrations that belong to TrueCount: `eat_train_initial` (18 August 2026),
-`et_weights_add_src` (23 August), `et_recipes` (7 September). Every other migration in
+`et_weights_add_src` (23 August), `et_recipes` (7 September), `et_coaches` (`tools/db/coaches.sql`). Every other migration in
 the project belongs to the other app.
 
 As this was written there were two accounts, one of them in use: 13 days, 6 weigh-ins,
@@ -1701,7 +1742,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and thirty-eight tests in eleven files, about half a minute. On a machine that
+A hundred and forty-six tests in twelve files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1721,6 +1762,7 @@ passed.
 | `log.test.mjs` | 17 | Logging by portion, logged days keeping their numbers when a food changes, moving and deleting, the unit switch, water, vitamins and minerals including borrowed ones, and backup and restore. |
 | `recipes.test.mjs` | 13 | The eight shipped recipes against the macros they claim, variations, portions, logging a serve, and the ingredient editor. |
 | `label.test.mjs` | 12 | The label reader: per-100 and per-serve panels, drinks, supplements by the capsule, rows the app has no column for, and the streamed answer including a truncated or failed one. |
+| `coaching.test.mjs` | 8 | Choosing a coach in setup and under Me, signing in part-way, the coach's screens, a client's data never reaching the coach's own diary or device, and markup in it not running. |
 | `newfood.test.mjs` | 10 | Adding a food that is not in the database: panel first and barcode second, a missed barcode going on to the panel, saving through to the meal, signed out, and late answers after closing. |
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
@@ -1803,6 +1845,11 @@ element ids. Prefixes here are short; check before adding one.
 
 **The Chinese search terms are `\uXXXX` escapes** in the source. Keep them that way.
 
+**Never give a coach a policy on the diary tables.** Sync asks for `et_days` and the rest
+with no user filter and trusts row-level security to return one person's rows. With a
+policy that let a coach select a client's, the coach's phone would take the client's
+diary in as its own and upload it again. Coaches read through functions for this reason.
+
 **The Supabase project is not only this app's.**
 
 ## Unfinished
@@ -1821,11 +1868,6 @@ back on starts it again.
 **`et_weights.src` is unused.** The column was added for a feature — tagging which scale
 a reading came from, after a comparison of an Evolt 360 scan against a Garmin scale —
 that was never built. No row has a value in it. It can be dropped.
-
-**Coach and client linking is designed and not built.** The agreed shape: the coach
-enters the athlete's email, the athlete gets an invitation to accept, and on acceptance
-the coach can generate that athlete's report. An invite token, a delivery method that
-can be swapped, and an accept screen. Today anyone can generate only their own.
 
 **Per-meal search history does not sync.** It lives in `mealUse`, which is not in the
 profile that is uploaded, so a new device starts with the flat recent list and relearns.
