@@ -9067,7 +9067,7 @@ function bodyKg(){
    three closest weigh-ins is the yardstick, so one bad reading already in there
    cannot make the good ones look wrong. The room allowed is 4%, plus 1% for
    each week since the closest, because people do lose weight between them. */
-function oddWeight(kg, iso){
+function unlikeWeight(kg, iso){
   var near = (S.weights || []).filter(function(w){ return +w.kg > 0 && w.d !== iso; })
     .sort(function(a, b){ return Math.abs(daysBetween(a.d, iso)) - Math.abs(daysBetween(b.d, iso)); })
     .slice(0, 3);
@@ -16330,7 +16330,7 @@ function bind(){
   el('wl-save').addEventListener('click', function(){
     var kg = +el('wl-kg').value || 0;
     if (kg <= 0){ toast('Enter a weight.'); return; }
-    var odd = oddWeight(kg, DAY), key = DAY + ' ' + kg;
+    var odd = unlikeWeight(kg, DAY), key = DAY + ' ' + kg;
     if (odd !== null && el('wl-save').dataset.sure !== key){
       el('wl-save').dataset.sure = key;
       el('wl-odd').textContent = 'You have been around ' + g(odd,1) + ' kg. If ' + g(kg,1) +
