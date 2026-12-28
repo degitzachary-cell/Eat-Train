@@ -5768,9 +5768,9 @@ var SERVE_RULES = [
   [/^breakfast cereal.*(muesli|granola)/i,[['serve', 45], ['cup', 100]]],
   [/^breakfast cereal/i,                  [['serve', 30], ['cup', 40]]],
   [/^(oat|porridge|rolled oats)/i,        [['half cup dry', 45], ['cup dry', 90]]],
-  [/^rice,.*(boiled|cooked|steamed)/i,    [['cup cooked', 180], ['half cup', 90]]],
-  [/^pasta.*(boiled|cooked)|^noodle.*(boiled|cooked|hokkien)/i, [['cup cooked', 145], ['serve', 200]]],
-  [/^(quinoa|couscous|burghul|barley).*(cooked|boiled)/i, [['cup cooked', 180]]],
+  [/^rice,.*(boiled|\bcooked|steamed)/i,    [['cup cooked', 180], ['half cup', 90]]],
+  [/^pasta.*(boiled|\bcooked)|^noodle.*(boiled|\bcooked|hokkien)/i, [['cup cooked', 145], ['serve', 200]]],
+  [/^(quinoa|couscous|burghul|barley).*(\bcooked|boiled)/i, [['cup cooked', 180]]],
   [/^(rice cake|corn cake|crispbread|cracker)/i, [['cake', 9], ['2 cakes', 18]]],
   // protein
   [/^egg, chicken.*(white)/i,             [['white', 33]]],
@@ -8539,8 +8539,12 @@ function serveOptions(f){
     if (SERVE_RULES[i][0].test(f.name)){ list = SERVE_RULES[i][1]; break; }
   }
   if (!list) list = CAT_SERVES[f.cat] || null;
+  /* A cooked weight is mostly water. Offered on the dry food it is two or three
+     times the energy, so it is only for foods whose name says they are cooked.
+     "Uncooked" has no word boundary before "cooked", so it does not pass. */
+  var cooked = /\b(cooked|boiled|steamed|soaked|canned|made from)\b/i.test(f.name);
   list = (list || []).filter(function(s){
-    return !official.some(function(o){ return Math.abs(o[1] - s[1]) < s[1] * 0.08; });
+    return (cooked || !/\bcooked\b/.test(s[0])) && !official.some(function(o){ return Math.abs(o[1] - s[1]) < s[1] * 0.08; });
   });
   list = official.concat(list);
   var unit = f.liquid ? 'mL' : 'g';
@@ -10881,8 +10885,14 @@ function runVal(id, dflt){
   if (!e || e.value === '') return dflt;
   return e.value;
 }
+/* What a watch recorded, and the hill it was on, belong to one session. A pace
+   or a rep count is worth offering again; a distance is not, because it
+   overrides whatever is typed above it. So these are held only while a session
+   is being filled in, never in S, and any an older build saved are ignored. */
+var MEASURED = /\.(actual|actualt|gain)$/;
+var runMeasured = {};
 function saved(k, dflt){
-  var s = S.runLast || {};
+  var s = MEASURED.test(k) ? runMeasured : S.runLast || {};
   return s[k] !== undefined && s[k] !== '' ? s[k] : dflt;
 }
 function fld(id, label, type, val){
@@ -11221,7 +11231,9 @@ function updateRun(){
 function saveRunLast(){
   var t = runType(), last = S.runLast || {};
   Array.prototype.forEach.call(el('run-fields').querySelectorAll('input,select'), function(e){
-    last[t + '.' + e.id.replace('rf-','')] = e.value;
+    var k = t + '.' + e.id.replace('rf-','');
+    if (MEASURED.test(k)){ runMeasured[k] = e.value; delete last[k]; }
+    else last[k] = e.value;
   });
   Array.prototype.forEach.call(el('run-fields').querySelectorAll('.seg'), function(sg){
     var on = sg.querySelector('[aria-pressed="true"]'); if (!on) return;
@@ -13112,7 +13124,8 @@ var SYNONYMS = {
   shrimp:'prawn', cilantro:'coriander', cantaloupe:'rockmelon',
   oatmeal:'oat', soda:'soft drink', pop:'soft drink', candy:'confectionery',
   garbanzo:'chickpea', arugula:'rocket', scallion:'spring onion',
-  soy:'soya', mince:'mince', eggplant:'eggplant', capsicum:'capsicum',
+  soya:'soy', maccas:'fast food chain', mcdonalds:'fast food chain',
+  "mcdonald's":'fast food chain', mince:'mince', eggplant:'eggplant', capsicum:'capsicum',
   coriander:'coriander', snags:'sausage', snag:'sausage', chook:'chicken',
   roo:'kangaroo', barra:'barramundi', spuds:'potato', spud:'potato',
   veg:'vegetable', brekkie:'breakfast', avo:'avocado', chockie:'chocolate'
@@ -13124,6 +13137,7 @@ var SYNONYMS = {
 var PHRASES = [
   ['flat white', 'coffee flat white'], ['long black', 'coffee long black'],
   ['weet bix', 'breakfast cereal whole wheat biscuit'],
+  ['weet-bix', 'breakfast cereal whole wheat biscuit'],
   ['weetbix', 'breakfast cereal whole wheat biscuit'],
   ['weeties', 'breakfast cereal whole wheat biscuit'],
   ['protein shake', 'protein powder'], ['meat pie', 'pie savoury meat'],
@@ -13131,7 +13145,13 @@ var PHRASES = [
   ['chippies', 'potato chips'], ['french fries', 'potato chips'],
   ['bikkie', 'biscuit'], ['bikkies', 'biscuit'], ['cuppa', 'tea'],
   ['sanga', 'sandwich'], ['sangas', 'sandwich'], ['sarnie', 'sandwich'],
-  ['maccas', 'mcdonalds'], ['parma', 'schnitzel'], ['parmi', 'schnitzel'],
+  /* FSANZ files both under what they are, and its word for a plant milk is
+     beverage. */
+  ['big mac', 'hamburger beef patty lettuce fast food chain'],
+  ['soy milk', 'soy beverage'], ['soya milk', 'soy beverage'],
+  ['almond milk', 'almond beverage'], ['oat milk', 'oat beverage'],
+  /* Kept as one word, or "fry" is read as chips. */
+  ['stir fry', 'stir-fry'], ['stirfry', 'stir-fry'], ['parma', 'schnitzel'], ['parmi', 'schnitzel'],
   ['stubby', 'beer'], ['tinnie', 'beer'], ['tinny', 'beer'],
   /* Yum cha is the meal; dim sum is what arrives. A dim sim is neither, and
      since nothing in the trolley set carries the word "sim", asking for dim
@@ -14944,7 +14964,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-92';
+var APP_VERSION = '2026.12.28-93';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16152,7 +16172,8 @@ function bind(){
       })});
     var justAdded = day(DAY).workouts[day(DAY).workouts.length - 1];
     justAdded.steps = workoutSteps(justAdded);
-    saveRunLast(); save(); renderAll();
+    saveRunLast(); runMeasured = {}; renderRunFields();
+    save(); renderAll();
     toast(r.name + ' · ' + g(r.km,1) + ' km logged');
   });
 
@@ -17291,6 +17312,34 @@ function migrate(){
   repairCoachSeed();
 }
 
+/* ------------------------------- midnight ---------------------------------
+   A home-screen app is mostly resumed, not opened, so the day it started on
+   can be long gone. If the diary was on what was then today, it moves to the
+   new one; a past day somebody chose to look at stays put. */
+var TODAY = DAY;
+function rollDay(){
+  var t = todayISO();
+  if (t === TODAY) return;
+  /* These sheets point at an entry by its place in the day on screen. */
+  if (openSheet === 'sh-move' || openSheet === 'sh-items' || pickFood) return;
+  var moved = DAY === TODAY;
+  TODAY = t;
+  if (moved) DAY = t;
+  renderAll();
+  if (moved) toast('New day. Now on ' +
+    isoToDate(t).toLocaleDateString('en-AU', {weekday:'long', day:'numeric', month:'long'}) + '.');
+}
+function watchDay(){
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) rollDay(); });
+  window.addEventListener('pageshow', rollDay);
+  /* Left in view past midnight. Not under somebody part-way through an entry. */
+  setInterval(function(){
+    var a = document.activeElement;
+    if (document.hidden || openSheet || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) return;
+    rollDay();
+  }, 30000);
+}
+
 /* -------------------------------- init ----------------------------------- */
 /* First, so that nothing below can throw before it: a build that breaks at
    start-up still has to be able to hear about the one that fixes it. */
@@ -17303,6 +17352,7 @@ bind();
 bindPush();
 bindOnboard();
 bindCoaching();
+watchDay();
 migrate();
 /* Online lookup used to be off until you found it. It is on from here, which
    only puts the button in the search sheet — a request still needs your tap,
