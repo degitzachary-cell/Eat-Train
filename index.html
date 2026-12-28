@@ -1033,6 +1033,11 @@ body.dragging{cursor:grabbing}
   </button>
 
   <div class="card">
+    <div class="card-head"><h2>Reminders</h2><span class="right" id="push-state">Off</span></div>
+    <div id="push-body"></div>
+  </div>
+
+  <div class="card">
     <div class="card-head"><h2>Markers</h2><span class="right">Required</span></div>
     <div class="grid2">
       <label class="f"><span>Sex</span>
@@ -11760,6 +11765,7 @@ var wtAll = false;
 /* Sign-in used to live only behind an icon in the header, which nobody found.
    It also belongs here, next to everything else personal. */
 function renderAccountCard(){
+  renderPush();                            // both turn on whether you are signed in
   var st = el('acct-state'), body = el('acct-body');
   if (!st || !body) return;
   if (auth){
@@ -14938,7 +14944,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-90';
+var APP_VERSION = '2026.12.28-91';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -16219,6 +16225,7 @@ function bind(){
       return;
     }
     if (t.closest('#sync-out')){
+      pushForget();                        // while there is still a session to do it with
       saveAuth(null); renderSync(); renderAccountCard(); coReset();
       toast('Signed out. Your data stays on this device.');
       closeSheet(); openOnboard('gate');   // back to the front door
@@ -16615,6 +16622,8 @@ function coTake(st){
   coDraft = {id:'', name:(st.mine && st.mine.as) || coDraft.name || S.profile.name || ''};
   el('role-bar').hidden = !st.is_coach;
   if (!st.is_coach) coRole('me');
+  else if (pushJoined) coRole('coach');
+  pushJoined = false;
   coRenderMine();
 }
 
@@ -16986,6 +16995,226 @@ function watchForUpdates(){
   });
 }
 
+/* ------------------------------ reminders ---------------------------------
+   Push notifications, sent by the et-push function on a schedule. The server
+   decides what is due and skips anything already logged, so this end only has
+   to hand over the phone's push address and the times.
+
+   Settings belong to the device and not to the account: a laptop signed in to
+   the same diary should not ring as well. They live under their own key, out
+   of S, so a backup restored on another phone does not claim this one's
+   address. */
+var PUSH_KEY = 'eatandtrain.push';
+var PUSH_KINDS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['weigh','Weigh in']];
+var PUSH_DAYS = ['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'];
+var pushBusy = false;
+var pushJoined = false;                  // a coach's nudge was tapped before the server said who is one
+function pushLoad(){
+  try { return JSON.parse(localStorage.getItem(PUSH_KEY) || 'null'); } catch(e){ return null; }
+}
+function pushStore(p){
+  if (p) localStorage.setItem(PUSH_KEY, JSON.stringify(p));
+  else localStorage.removeItem(PUSH_KEY);
+}
+/* On an iPhone the whole feature is absent until the app is opened from the
+   home screen, which looks the same as a browser that cannot do it at all. */
+function pushSupport(){
+  if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window &&
+      /^https?:$/.test(location.protocol)) return 'yes';
+  var ios = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+            (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  return ios && !navigator.standalone ? 'install' : 'no';
+}
+function pushZone(){
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch(e){ return 'UTC'; }
+}
+function pushKeyBytes(k){
+  var raw = atob(k.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, function(c){ return c.charCodeAt(0); });
+}
+function pushSubscribe(){
+  return Promise.all([
+    navigator.serviceWorker.ready,
+    fetch(SB_URL + '/functions/v1/et-push', {headers:{'apikey':SB_KEY}}).then(sbJson)
+  ]).then(function(r){
+    return r[0].pushManager.subscribe({userVisibleOnly:true, applicationServerKey:pushKeyBytes(r[1].key)});
+  });
+}
+function pushUnsubscribe(){
+  return navigator.serviceWorker.ready
+    .then(function(reg){ return reg.pushManager.getSubscription(); })
+    .then(function(sub){ return sub && sub.unsubscribe(); });
+}
+/* The row on the server: this phone's address, its time zone and the times. */
+function pushSend(p, sub){
+  var k = sub.toJSON().keys, row = {
+    endpoint:sub.endpoint, p256dh:k.p256dh, auth:k.auth, tz:pushZone(),
+    weigh_dow: p.weigh_dow === '' ? null : +p.weigh_dow, updated_at:new Date().toISOString()
+  };
+  PUSH_KINDS.forEach(function(x){ row[x[0]] = p[x[0]] || null; });
+  return sbRest('et_push?on_conflict=endpoint',
+    {method:'POST', prefer:'resolution=merge-duplicates,return=minimal', body:[row]}).then(function(){
+      /* Read again: another time may have been changed, or the whole thing
+         turned off, while this was on its way. */
+      var now = pushLoad(), was = now && now.endpoint;
+      if (!now) return pushDrop(sub.endpoint);
+      now.endpoint = sub.endpoint; pushStore(now);
+      if (was && was !== sub.endpoint) return pushDrop(was);
+    });
+}
+function pushDrop(endpoint){
+  return sbRest('et_push?endpoint=eq.' + encodeURIComponent(endpoint), {method:'DELETE'});
+}
+function pushOn(){
+  if (pushBusy) return;
+  pushBusy = true; renderPush();
+  /* Asked first and straight from the tap: Safari refuses the question if
+     anything is waited on before it. */
+  Notification.requestPermission().then(function(ans){
+    if (ans !== 'granted') return;
+    var p = {breakfast:'09:00', lunch:'13:30', dinner:'20:00', weigh:'07:00', weigh_dow:'', endpoint:''};
+    /* An address left over from another account or an old key is no use. */
+    return pushUnsubscribe().then(pushSubscribe).then(function(sub){
+      pushStore(p);
+      return pushSend(p, sub);
+    }).then(function(){ toast('Reminders are on.'); });
+  }).catch(function(){
+    pushStore(null);
+    pushUnsubscribe().catch(function(){});
+    toast('Could not turn reminders on. Check your connection and try again.');
+  }).then(function(){ pushBusy = false; renderPush(); });
+}
+function pushOff(){
+  var p = pushLoad();
+  pushStore(null); renderPush();
+  /* Either of these alone is enough: with the address cancelled, the server's
+     next send is refused and it deletes the row itself. */
+  if (p && p.endpoint) pushDrop(p.endpoint).catch(function(){});
+  pushUnsubscribe().catch(function(){});
+  toast('Reminders are off.');
+}
+/* Signing out takes this phone off the account's list. sbRest() reads the
+   session a moment later, by when it has gone, so this one goes out by hand. */
+function pushForget(){
+  var p = pushLoad();
+  if (!p) return;
+  pushStore(null); renderPush();
+  if (p.endpoint) fetch(SB_URL + '/rest/v1/et_push?endpoint=eq.' + encodeURIComponent(p.endpoint),
+    {method:'DELETE', headers:sbHeaders(true)}).catch(function(){});
+  pushUnsubscribe().catch(function(){});
+}
+/* Every launch, quietly. Phones replace the address without saying so, people
+   change time zone, and a time set with no signal still has to go up. */
+function pushCheck(){
+  var p = pushLoad();
+  if (!p || !auth || pushSupport() !== 'yes' || Notification.permission !== 'granted') return Promise.resolve();
+  return navigator.serviceWorker.ready
+    .then(function(reg){ return reg.pushManager.getSubscription(); })
+    .then(function(sub){ return sub || pushSubscribe(); })
+    .then(function(sub){ return pushSend(p, sub); })
+    .catch(function(){});                              // offline: the next launch does it
+}
+function pushTest(){
+  var p = pushLoad(); if (!p) return;
+  sbEnsureToken().then(function(){
+    return fetch(SB_URL + '/functions/v1/et-push',
+      {method:'POST', headers:sbHeaders(true), body:JSON.stringify({endpoint:p.endpoint})});
+  }).then(sbJson).then(function(){ toast('Sent. It should arrive in a few seconds.'); },
+    function(){ toast('The test did not go out. Try turning reminders off and on.'); });
+}
+function pushTimes(now){
+  var h = '<option value="">Off</option>';
+  for (var m = 300; m < 1440; m += 30){
+    var hr = Math.floor(m / 60), mn = m % 60 ? '30' : '00', v = (hr < 10 ? '0' : '') + hr + ':' + mn;
+    h += '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' +
+      (hr % 12 || 12) + ':' + mn + (hr < 12 ? ' am' : ' pm') + '</option>';
+  }
+  return h;
+}
+function renderPush(){
+  var st = el('push-state'), body = el('push-body');
+  if (!st || !body) return;
+  var can = pushSupport(), p = pushLoad();
+  st.textContent = 'Off';
+  if (can === 'install'){
+    body.innerHTML = '<p class="note">On an iPhone or iPad these only work from the home screen. In Safari tap ' +
+      '<strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open it from there.</p>';
+  } else if (can === 'no'){
+    body.innerHTML = '<p class="note">This browser cannot show notifications.</p>';
+  } else if (!auth){
+    body.innerHTML = '<p class="note">Reminders are sent from the server, so they need an account. ' +
+      'Sign in above first.</p>';
+  } else if (Notification.permission === 'denied'){
+    st.textContent = 'Blocked';
+    body.innerHTML = '<p class="note">Notifications are blocked for TrueCount. Allow them in your phone or ' +
+      'browser settings, then come back here.</p>';
+  } else if (!p || Notification.permission !== 'granted'){
+    body.innerHTML = '<p class="note" style="margin-bottom:11px">A nudge for a meal or a weigh-in you have not ' +
+      'logged yet. If it is already in, you hear nothing.</p>' +
+      '<button class="btn" id="push-on"' + (pushBusy ? ' disabled' : '') + '>' +
+      (pushBusy ? 'Turning on…' : 'Turn on reminders') + '</button>';
+  } else {
+    st.textContent = 'On';
+    body.innerHTML = '<div class="grid2">' + PUSH_KINDS.map(function(x){
+        return '<label class="f"><span>' + x[1] + '</span><select data-push="' + x[0] + '">' +
+          pushTimes(p[x[0]]) + '</select></label>';
+      }).join('') + '</div>' +
+      '<label class="f"' + (p.weigh ? '' : ' hidden') + '><span>Weigh in on</span><select data-push="weigh_dow">' +
+        '<option value="">Every day</option>' + PUSH_DAYS.map(function(d, i){
+          return '<option value="' + i + '"' + (String(i) === p.weigh_dow ? ' selected' : '') + '>' + d + '</option>';
+        }).join('') + '</select></label>' +
+      '<p class="hint" style="margin-bottom:11px">Only for what is not logged yet, and only on this device. ' +
+      'They can arrive up to five minutes late.</p>' +
+      '<div class="btnrow"><button class="btn sm ghost" id="push-test" style="flex:1">Send a test</button>' +
+      '<button class="btn sm ghost" id="push-off" style="flex:1">Turn off</button></div>';
+  }
+}
+/* A tapped reminder goes to the thing it was about, today, whatever was on
+   screen before. */
+function openReminder(kind){
+  if (!auth || !S.profile.onboarded) return;           // the front door comes first
+  if (kind === 'joined'){
+    if (!coState) pushJoined = true;
+    else if (coState.is_coach){ coRole('me'); coRole('coach'); }   // out and in, so the list is fetched again
+    return;
+  }
+  coRole('me');                                        // a reminder is about your own diary
+  DAY = todayISO();
+  if (kind === 'weigh'){
+    renderAll(); switchView('trends'); setSub('trends', 'weighin');
+    setTimeout(function(){ el('wl-kg').scrollIntoView({block:'center'}); }, 120);
+  } else if (MEALS.some(function(m){ return m[0] === kind; })){
+    renderAll(); switchView('today'); setSub('today', 'log');
+    openSearch(kind);
+  }
+}
+function openFromHash(){
+  var m = /^#open-([a-z]+)$/.exec(location.hash || '');
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openReminder(m[1]);
+}
+function bindPush(){
+  el('push-body').addEventListener('click', function(ev){
+    if (ev.target.closest('#push-on')) pushOn();
+    else if (ev.target.closest('#push-off')) pushOff();
+    else if (ev.target.closest('#push-test')) pushTest();
+  });
+  el('push-body').addEventListener('change', function(ev){
+    var f = ev.target.dataset.push, p = pushLoad(); if (!f || !p) return;
+    p[f] = ev.target.value;
+    pushStore(p); renderPush();
+    navigator.serviceWorker.ready
+      .then(function(reg){ return reg.pushManager.getSubscription(); })
+      .then(function(sub){ return pushSend(p, sub); })
+      .catch(function(){ toast('Saved here. It takes effect next time you open the app with signal.'); });
+  });
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', function(ev){
+    if (ev.data && ev.data.type === 'open') openReminder(ev.data.kind);
+  });
+}
+
 /* -------------------------------- init ----------------------------------- */
 /* First, so that nothing below can throw before it: a build that breaks at
    start-up still has to be able to hear about the one that fixes it. */
@@ -16995,6 +17224,7 @@ loadAuth();
 var returned = claimReturnedSession();   // before anything decides to show the gate
 renderCats();
 bind();
+bindPush();
 bindOnboard();
 bindCoaching();
 backfillRecipeKeys();
@@ -17013,7 +17243,9 @@ if (returned && returned.error) toast(returned.error);
    just followed counts, since claimReturnedSession() has already signed in. */
 if (!auth) openOnboard('gate');
 else if (!S.profile.onboarded) openOnboard('setup');
+openFromHash();
 if (auth){
+  pushCheck();
   (returned && returned.ok ? sbWhoAmI() : Promise.resolve())
     .then(function(){ return syncNow(); })
     .then(function(){

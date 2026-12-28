@@ -1,5 +1,5 @@
-/* TrueCount's service worker. Two jobs: open the app with no signal, and get a
-   new build onto a phone.
+/* TrueCount's service worker. Three jobs: open the app with no signal, get a
+   new build onto a phone, and show reminders.
 
    The copy of the app held here is served first, at once, on every open. The
    site is then asked, behind it, whether it has a different one. If it has,
@@ -95,4 +95,27 @@ self.addEventListener('fetch', e => {
     e.respondWith(heldOr(FONTS, e.request));
   }
   /* Everything else, sync and lookups included, goes straight to the network. */
+});
+
+/* A reminder from the et-push function. Something must always be shown: iOS
+   takes the permission away from an app that is woken and stays quiet. */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data.json(); } catch (err) { /* shown with the plain title */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'TrueCount', {
+    body: d.body || '', icon: 'icon-192.png', data: { kind: d.kind || '' },
+    /* A second lunch reminder replaces the first. Two people joining are two. */
+    ...(d.kind && d.kind !== 'joined' ? { tag: d.kind } : {})
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const kind = (e.notification.data || {}).kind || '';
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .find(c => c.url.startsWith(HOME));
+    if (!open) return self.clients.openWindow(HOME + '#open-' + kind);
+    await open.focus();
+    open.postMessage({ type: 'open', kind });
+  })());
 });

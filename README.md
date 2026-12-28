@@ -35,7 +35,7 @@ what is not tested, and what is unfinished.
    [Live lookup](#live-lookup) · [Bulk import](#bulk-import)
 4. [Water](#water) · [Running](#running) · [Moving food between meals](#moving-food-between-meals) ·
    [Vitamins and minerals](#vitamins-and-minerals) · The ⓘ
-5. [Coach](#coach) · [The coach report](#the-coach-report) · [Coaching](#coaching) · [Recipes](#recipes) ·
+5. [Coach](#coach) · [The coach report](#the-coach-report) · [Coaching](#coaching) · [Reminders](#reminders) · [Recipes](#recipes) ·
    [How the energy maths works](#how-the-energy-maths-works)
 6. [Sync](#sync) · [Your data](#your-data)
 7. [Operating it](#operating-it) · [Architecture](#architecture) ·
@@ -1084,6 +1084,23 @@ public repository:
 The address must be the one they sign in with, in lower case. Deleting the row ends every
 share with them.
 
+## Reminders
+
+**Me → You → Reminders** turns on notifications for breakfast, lunch, dinner and a
+weigh-in, each with its own time or off. The weigh-in can be daily or one day a week.
+**If the thing is already logged, nothing is sent.** A tap opens the search for that meal,
+or the weigh-in form.
+
+- **They need an account.** The server sends them, and the server is what knows whether
+  lunch is in. A meal logged with no signal has not reached it, so its reminder still comes.
+- **On an iPhone they need the app on the home screen**, iOS 16.4 or later. In Safari the card
+  says so instead of offering a button that cannot work.
+- **They belong to the device.** Turning them on on a phone does not make a laptop ring.
+  Signing out turns them off.
+- **No weights or food on the lock screen.** The only personal thing shown is a name, to a coach.
+- **A coach hears when someone picks them**, on any device signed in to their coach account with
+  reminders on. A tap opens their list of people.
+
 ## Recipes
 
 The easiest recipe builder is a meal you already logged — the ingredients and amounts
@@ -1419,6 +1436,7 @@ device except what you send deliberately: a product search, on a tap.
 | Sync | your diary, weigh-ins, foods, recipes and profile | Supabase | signed in — four seconds after any change, and at launch |
 | Label reader | one photograph | Supabase, then Anthropic | each time you tap to read a panel; needs a sign-in |
 | Product lookup | the search text or barcode, nothing else | Open Food Facts, or the proxy | each time you tap the lookup |
+| Reminders | this device's push address, time zone and reminder times | Supabase, which sends through Apple, Google, Mozilla or Microsoft | when you turn them on or change them, and at launch while they are on |
 | Fonts | an ordinary font request | Google Fonts | at load, until the device holds a copy |
 
 Nothing else. No analytics, no telemetry, no identifiers on a lookup.
@@ -1447,12 +1465,13 @@ it.
  ┌───────────────────────────┐               ┌───────────────────────────────────┐
  │ index.html                │  REST + RLS   │ Postgres                          │
  │  all code, all food data  │◄─────────────►│   et_profile  et_days  et_weights │
- │                           │               │   et_foods    et_recipes          │
+ │                           │               │   et_foods    et_recipes  et_push │
  │ localStorage              │   auth/v1     │ Auth   Google OAuth · email code  │
  │  eatandtrain.v1   state   │──────────────►│                                   │
  │  eatandtrain.auth session │               │ Edge functions                    │
  │                           │  functions/v1 │   claude-proxy ──► Anthropic API  │
  │                           │──────────────►│   off-lookup   ──► Open Food Facts│
+ │                           │               │   et-push      ──► phones         │
  └───────────────────────────┘               └───────────────────────────────────┘
         │ tried first, straight from the browser
         └──────────────────────────────────────────►  Open Food Facts
@@ -1483,6 +1502,7 @@ sign-in, and the product lookup fails with a message.
 | `tools/seed_recipes.mjs` → `tools/seed-recipes.json` | Computes full nutrition; its output is pasted into `index.html`. |
 | `tools/db/coaches.sql` | The coach tables and functions, as applied to Supabase. `coaches.test.sh` beside it runs them on a throwaway Postgres and tries to get past them. |
 | `tools/edge/claude-proxy.ts`, `tools/edge/off-lookup.ts` | Source of the two edge functions, kept here for the record. **Deployed copies live in Supabase**, not here. |
+| `tools/edge/et-push.ts`, `tools/sql/et_push.sql`, `tools/sql/et_push_coach.sql` | Reminders: the function that sends them, and its tables, schedule and coach trigger. Same rule: the live copies are in Supabase. |
 | `tests/*.test.mjs` | The test suite, one file per area. See [Testing](#testing). |
 | `tests/lib.mjs` | What the tests share: opening the app, and the stand-in server that sync runs against. |
 | `package.json`, `package-lock.json` | Exist only so `npm install` fetches Playwright and `npm test` runs the suite. The app itself has no dependencies and no build. |
@@ -1540,7 +1560,7 @@ service worker, which a file on disk does not need.
 Project `lsrxqviwgqjpuzzcqcpu`, at `https://lsrxqviwgqjpuzzcqcpu.supabase.co`.
 
 > **This project is shared with a second, unrelated app** — a coaching and Strava
-> product. TrueCount owns the seven `et_` tables, the `et_` functions and the `off-lookup` function, and
+> product. TrueCount owns the `et_` tables and functions, and the `off-lookup` and `et-push` functions, and
 > shares `claude-proxy`. It has nothing to do with `activities`, `calendar_markers`,
 > `coach_athletes`, `coach_plans`, `monthly_summaries`, `profiles`, `push_subscriptions`,
 > `session_logs`, `strava_tokens` or `workout_templates`, nor with the functions
@@ -1580,12 +1600,30 @@ the project belongs to the other app.
 As this was written there were two accounts, one of them in use: 13 days, 6 weigh-ins,
 58 foods and 10 recipes.
 
+### Reminders on the server
+
+Setting it up, in order: run `tools/sql/et_push.sql`, deploy `tools/edge/et-push.ts` as
+`et-push` with JWT verification **off**, then run `tools/sql/et_push_coach.sql` once
+`et_coaches` and `et_coach_links` exist.
+
+| | |
+|---|---|
+| `et_push` | One row per device with reminders on: push address, time zone, times, and when each was last sent. Row-level security keyed to the owner. |
+| `et_push_config` | One row, server only: the signing keys and the schedule's password. The function makes the keys on its first run. **Do not empty it**: every phone would have to turn reminders on again. |
+| `et_push_due()` | What to send now. Due for thirty minutes from its time, once a day, and not if already logged. It marks a reminder sent as it picks it, so one that fails is missed and never doubled. |
+| cron job `et-push` | Calls the function every five minutes while anybody has reminders on. |
+
+This is separate from the other app's `push_subscriptions`, `push-send` and push keys, and
+uses none of them. To see why reminders are not arriving, look at the `et-push` logs in
+Supabase. To stop them all, run `select cron.unschedule('et-push')`.
+
 ### Edge functions
 
 | | sign-in required | what it does | used by |
 |---|---|---|---|
 | `claude-proxy` | **yes** | Forwards a prompt and a message to the Anthropic Messages API with the server's key, and streams the answer back. | TrueCount's label reader, **and the other app** |
 | `off-lookup` | no | Asks Open Food Facts from a server, with a `User-Agent`. | TrueCount only |
+| `et-push` | no, it checks callers itself | Sends reminders. | TrueCount only |
 
 `claude-proxy` takes `systemPrompt`, `userMsg`, and optionally `model`, `max_tokens`,
 `stream` and `output_config`. Its default model is `claude-3-5-haiku-20241022`, **left
@@ -1595,7 +1633,7 @@ anybody asking for that. TrueCount always names its own, so the default does not
 it. If you change one caller's model, change it in the caller.
 
 To redeploy either, use the Supabase dashboard or CLI with the source in `tools/edge/`.
-`off-lookup` must keep JWT verification **off**; `claude-proxy` must keep it **on** — it
+`off-lookup` and `et-push` must keep JWT verification **off**; `claude-proxy` must keep it **on** — it
 is the only thing standing between the internet and a paid API key.
 
 ### Auth
@@ -1619,6 +1657,7 @@ the new address there first.
 | Supabase legacy `anon` key | Exists on the project; the app does not use it | No |
 | `ANTHROPIC_API_KEY` | Supabase edge-function secret, read by `claude-proxy` | **Yes.** Never in the repository, never in the page. |
 | Strava and push credentials | Supabase secrets | Yes — and they belong to the other app |
+| Reminder signing keys and schedule password | The `et_push_config` table, made there and never copied out | **Yes.** |
 
 There is nothing secret in this repository and there must never be: it is a public site
 and the whole app is one readable file.
@@ -1629,11 +1668,13 @@ Anthropic key is a change to one secret in Supabase and needs no deploy.
 
 ## State on the device
 
-Two local-storage keys. **They are still called `eatandtrain.*`**, from before the app
+Three local-storage keys. **They are still called `eatandtrain.*`**, from before the app
 was renamed, and that is deliberate: renaming them would orphan every existing install's
 data. Do not tidy them up.
 
-`eatandtrain.auth` is the Supabase session. `eatandtrain.v1` is everything else, one
+`eatandtrain.auth` is the Supabase session. `eatandtrain.push` is this device's reminder times
+and push address, there only while reminders are on and left out of backups because it is no
+use on another device. `eatandtrain.v1` is everything else, one
 JSON object:
 
 | | |
@@ -1742,7 +1783,7 @@ that restores one that went missing.
     npx playwright install chromium    # once, unless a Chromium is already to hand
     npm test
 
-A hundred and forty-six tests in twelve files, about half a minute. On a machine that
+A hundred and fifty-nine tests in thirteen files, about half a minute. On a machine that
 already has a Chromium, skip the second line and point at it: `CHROME=/path/to/chrome
 npm test`. Node 20 or later.
 
@@ -1767,6 +1808,7 @@ passed.
 | `report.test.mjs` | 9 | The report's window and end date, its seven sections, Calories regardless of the app's unit, and both PDFs read back through their cross-reference tables. |
 | `layout.test.mjs` | 8 | Sheets lifting above the keyboard, the close button staying in view, the search list above the keys. |
 | `update.test.mjs` | 8 | Opening with the site unreachable, a new build being offered and taken, a broken build being replaced, and bad responses never replacing the held copy. Runs against a small local web server, because a service worker needs a real address. |
+| `push.test.mjs` | 13 | Reminders: what turning them on, changing them and signing out send; a refused permission; a phone that changed its address; and what a push and a tap do. The push service is a stand-in. |
 
 **Sync is tested against a stand-in server**, `FakeServer` in `tests/lib.mjs`. It is
 enough of PostgREST to run the app's own `syncNow()` unmodified — select, upsert on the
@@ -1800,7 +1842,8 @@ Practices worth keeping, each learned from a bug that got through:
 **What the suite does not cover**, and nothing short of a phone does: the camera, the
 barcode decoder against real packaging, the real keyboard (the tests fake the viewport
 it shrinks, which checks the arithmetic and the CSS and not iOS), the status-bar inset,
-the share sheet, the service worker in a real home-screen app, and the label reader against a real photograph — the tests replay what
+the share sheet, the service worker in a real home-screen app, a reminder arriving through a
+real push service, `et_push_due()`, and the label reader against a real photograph — the tests replay what
 the model returns, in the wire format the proxy relays, and do not call it. Nor does it
 touch the live Supabase project: the row-level security policies are checked by reading
 them, not by trying to break them.
