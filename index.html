@@ -613,6 +613,12 @@ input.justread{animation:readin 1.4s ease-out}
 .searchfoot{flex:none; border-top:1px solid var(--line); background:var(--surface);
   padding-bottom:env(safe-area-inset-bottom)}
 .searchfoot .fres:last-child{border-bottom:none}
+.footnew{padding:11px 14px 12px; background:var(--surface-2)}
+.footnew .btn{line-height:1.3; text-wrap:balance; text-align:left; justify-content:flex-start; gap:11px}
+.footnew .btn svg{flex:none}
+.footnew .alt{display:block; width:100%; padding:10px 0 0; text-align:center; font-size:12.5px;
+  color:var(--ink-2)}
+.footnew .alt u{color:var(--accent); text-underline-offset:3px}
 .fres{width:100%; text-align:left; padding:11px 15px; border-bottom:1px solid var(--line-soft); display:flex; gap:10px; align-items:center}
 .fres:hover{background:var(--surface-2)}
 .fres .t{font-size:13.5px; display:block}
@@ -1276,9 +1282,9 @@ body.dragging{cursor:grabbing}
   <div class="sheet-head"><h2 id="c-title">New food</h2><button class="iconbtn sheet-close" aria-label="Close">✕</button></div>
   <div class="sheet-body">
     <button class="btn" id="c-scan" style="margin-bottom:12px">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
-        <path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
-      Scan nutrition panel or barcode</button>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+        <rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5"/></svg>
+      <span id="c-scan-lbl">Scan nutrition panel</span></button>
     <label class="f"><span>Name</span><input type="text" id="c-name" placeholder="e.g. Mum's lasagne" autocomplete="off"></label>
     <label class="f"><span>Barcode <em style="text-transform:none;letter-spacing:0">— optional</em></span>
       <input type="text" id="c-code" inputmode="numeric" placeholder="—"></label>
@@ -1377,11 +1383,15 @@ body.dragging{cursor:grabbing}
 </div>
 </div>
 
-<!-- barcode scanner -->
+<!-- scanning a new food: the panel first, the barcode second -->
 <div class="sheet" id="sh-scan" role="dialog" aria-modal="true"
-     aria-label="Scan a nutrition panel or barcode">
-  <div class="sheet-head"><h2>Scan panel or barcode</h2><button class="iconbtn sheet-close" aria-label="Close">&#10005;</button></div>
+     aria-label="Scan a new food">
+  <div class="sheet-head"><h2>New food</h2><button class="iconbtn sheet-close" aria-label="Close">&#10005;</button></div>
   <div class="sheet-body">
+    <div class="seg" id="scan-mode" role="group" aria-label="What to scan" style="margin-bottom:12px">
+      <button data-scanmode="panel" aria-pressed="true">Nutrition panel</button>
+      <button data-scanmode="code" aria-pressed="false">Barcode</button>
+    </div>
     <div style="position:relative;border-radius:var(--r);overflow:hidden;background:#000;aspect-ratio:4/3">
       <video id="scan-video" playsinline muted autoplay
              style="width:100%;height:100%;object-fit:cover"></video>
@@ -1394,19 +1404,22 @@ body.dragging{cursor:grabbing}
       </button>
     </div>
     <p class="hint" id="scan-note" style="margin-top:10px">Starting the camera…</p>
-    <!-- The barcode decoder never stops while this is on screen: a barcode
-         crossing the frame still wins, because a database hit beats a
-         photograph. This is for when there is no barcode, or it is not in
-         there. -->
-    <button class="btn ghost" id="scan-panel" style="margin-top:10px">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
-        <rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5"/></svg>
-      Read the panel instead</button>
-    <p class="hint">Fill the frame with the Nutrition Information Panel and hold still. It is sent
-      once, on this tap, through your own account.</p>
-    <label class="f" style="margin-top:10px"><span>Or type it</span>
-      <input type="text" id="scan-manual" inputmode="numeric" placeholder="9300601000012"></label>
-    <button class="btn ghost" id="scan-go">Look up this number</button>
+    <!-- The panel leads because it is the product's own figures, and it is on
+         every pack. A barcode only helps when somebody has already typed that
+         product into Open Food Facts. -->
+    <div id="scan-pane-panel">
+      <button class="btn" id="scan-panel" style="margin-top:10px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+          <rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5"/></svg>
+        <span id="scan-panel-lbl">Read the panel</span></button>
+      <p class="hint" id="scan-panel-hint"></p>
+    </div>
+    <div id="scan-pane-code" hidden>
+      <label class="f" style="margin-top:10px"><span>Or type the number</span>
+        <input type="text" id="scan-manual" inputmode="numeric" placeholder="9300601000012"></label>
+      <button class="btn" id="scan-go">Look up this number</button>
+    </div>
+    <button class="btn ghost" id="scan-type" style="margin-top:10px">Type it in instead</button>
   </div>
 </div>
 
@@ -13225,15 +13238,16 @@ function runSearch(){
 /* The footer sits below the scroller and holds the two things that are true
    whatever the list says: this might not be in here, and it might be online. */
 function searchFoot(q){
-  el('search-foot').innerHTML = offPrompt(q) + addFoodPrompt();
+  /* A picker is choosing among foods that exist, with a half-finished sheet
+     waiting behind it, so it does not offer to go and make a new one. */
+  el('search-foot').innerHTML = offPrompt(q) + (pickFood ? '' : addFoodPrompt());
 }
 function addFoodPrompt(){
-  return '<button class="fres" data-newfood="1">' +
-    '<span class="star" style="color:var(--accent)"><svg viewBox="0 0 24 24" width="15" height="15" ' +
-    'fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3"/>' +
-    '<path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></span>' +
-    '<span style="min-width:0"><span class="t">Not there? Scan nutrition panel or barcode</span>' +
-    '<span class="s">Or type it in yourself.</span></span></button>';
+  return '<div class="footnew"><button class="btn" data-newfood="panel">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="22" height="22">' +
+    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7.5 8h9M7.5 12h9M7.5 16h5"/></svg>' +
+    'Add new items by scanning the nutrition panel</button>' +
+    '<button class="alt" data-newfood="code">Or <u>scan the barcode</u></button></div>';
 }
 /* No switch on this. A lookup costs one tap and one request, and a database
    of 4,129 analysed foods with no branded shelf is not a feature — the point
@@ -13274,7 +13288,10 @@ function openSearch(meal, pick, title, back){
   searchTarget = meal || 'snack';
   el('sh-search-title').textContent = title ||
     (pickFood ? 'Borrow micronutrients from' : 'Add to ' +
-     (MEALS.filter(function(m){ return m[0] === searchTarget; })[0] || ['','food'])[1].toLowerCase());
+     mealName(searchTarget).toLowerCase() +
+     /* The sheet covers the date bar, so a day other than today is named. */
+     (DAY === todayISO() ? '' : ', ' +
+       isoToDate(DAY).toLocaleDateString('en-AU', {weekday:'short', day:'numeric', month:'short'})));
   el('q').value = ''; activeCat = '';
   el('sh-search').classList.remove('typing');
   Array.prototype.forEach.call(el('cats').children, function(b){
@@ -13837,7 +13854,56 @@ function scanRows(d, w, h, loose){
 }
 
 var scan = null;
+/* Which job the camera is doing, and what goes with whatever it finds.
+   scanMode: 'panel' or 'code'. The two used to run at once, with a barcode
+   crossing the frame winning; but the barcode is printed beside the panel, so
+   lining up the panel kept being interrupted by a lookup nobody asked for.
+   scanKeep: a name or barcode already known, carried into the form.
+   scanSeq: bumped whenever the sheet closes or the job changes, so an answer
+   that arrives late can tell it is no longer wanted. */
+var scanMode = 'panel', scanKeep = null, scanSeq = 0, scanErr = '';
+/* The meal a new food is being made for, or null when it is only being filed. */
+var newFoodMeal = null;
+
+function signedIn(){ return !!(auth && auth.access_token); }
+
+function openScan(mode, keep){
+  scanKeep = keep || {};
+  scanErr = '';
+  sheet('sh-scan');
+  el('scan-manual').value = '';
+  setScanMode(mode);
+  startScan();
+}
+function setScanMode(mode){
+  scanMode = mode === 'code' ? 'code' : 'panel';
+  scanSeq++;
+  if (scan) scan.last = '';
+  press('scan-mode', 'scanmode', scanMode);
+  el('scan-pane-panel').hidden = scanMode !== 'panel';
+  el('scan-pane-code').hidden = scanMode !== 'code';
+  /* Said before the photograph rather than after it. */
+  el('scan-panel').disabled = false;
+  el('scan-panel-lbl').textContent = signedIn() ? 'Read the panel' : 'Sign in to read panels';
+  el('scan-panel-hint').textContent = signedIn()
+    ? 'One photo is sent, on this tap, through your own account.'
+    : 'The reader runs through your account. Without one, use the barcode or type it in.';
+  scanNote();
+}
+function scanNote(msg){
+  el('scan-note').textContent = msg || scanErr || (scanMode === 'code'
+    ? 'Point it at the barcode.'
+    : 'Fill the frame with the nutrition panel and hold still.');
+}
+/* Straight to the form, keeping whatever is already known about the food. */
+function typeNewFood(){
+  var keep = scanKeep || {};
+  openCustom(null);
+  el('c-name').value = keep.name || '';
+  el('c-code').value = keep.code || '';
+}
 function stopScan(){
+  scanSeq++;
   if (!scan) return;
   if (scan.raf) cancelAnimationFrame(scan.raf);
   if (scan.stream) scan.stream.getTracks().forEach(function(t){ t.stop(); });
@@ -13852,12 +13918,12 @@ function toggleTorch(){
   }).catch(function(){ el('scan-torch').hidden = true; });
 }
 function startScan(){
-  var video = el('scan-video'), note = el('scan-note');
+  var video = el('scan-video');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    note.textContent = 'This browser will not give a page camera access. Type the barcode instead.';
+    scanErr = 'This browser will not give a page camera access. Type it in instead.';
+    scanNote();
     return;
   }
-  note.textContent = 'Point it at the barcode.';
   navigator.mediaDevices.getUserMedia({audio:false, video:{
       facingMode:{ideal:'environment'},
       /* More pixels across the barcode is the single biggest thing that makes
@@ -13865,6 +13931,12 @@ function startScan(){
       width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30},
       advanced:[{focusMode:'continuous'}]}})
     .then(function(stream){
+      /* Closed, or already running, by the time permission was given: a camera
+         nobody can see must not be left on. */
+      if (openSheet !== 'sh-scan' || scan){
+        stream.getTracks().forEach(function(t){ t.stop(); });
+        return;
+      }
       scan = {stream:stream, raf:null, native:null, busy:false, last:'', at:0, gap:60,
               track:stream.getVideoTracks()[0], torch:false};
       video.srcObject = stream;
@@ -13911,7 +13983,7 @@ function startScan(){
            detection, because the case it slows down is the case with no
            barcode in it; swing onto a real one and the next look is quick and
            the gap is back at its floor. */
-        if (video.readyState >= 2 && !scan.busy && now - scan.at > scan.gap){
+        if (scanMode === 'code' && !scan.hold && video.readyState >= 2 && !scan.busy && now - scan.at > scan.gap){
           scan.at = now;
           /* The whole frame. There is no window drawn on the preview, so
              there must not be one hidden behind it either — a barcode you can
@@ -13928,7 +14000,7 @@ function startScan(){
             scan.native.detect(cv).then(function(res){
               if (!scan) return;
               scan.busy = false;
-              if (res && res.length) onBarcode(res[0].rawValue);
+              if (res && res.length && scanMode === 'code' && !scan.hold) onBarcode(res[0].rawValue);
             }).catch(function(){ if (scan){ scan.busy = false; scan.native = null; } });
           } else {
             var t0 = Date.now();
@@ -13939,7 +14011,7 @@ function startScan(){
                misread does. */
             if (code){
               if (scan.last === code) onBarcode(code);
-              else { scan.last = code; note.textContent = 'Hold still…'; }
+              else { scan.last = code; scanNote('Hold still…'); }
             }
           }
         }
@@ -13948,16 +14020,28 @@ function startScan(){
       tick();
     })
     .catch(function(err){
-      note.textContent = /denied|NotAllowed/i.test(String(err))
-        ? 'Camera access was refused. Allow it in your browser settings, or type the barcode.'
-        : 'No camera available here. Type the barcode instead.';
+      scanErr = /denied|NotAllowed/i.test(String(err))
+        ? 'Camera access was refused. Allow it in your browser settings, or type it in.'
+        : 'No camera available here. Type it in instead.';
+      scanNote();
     });
 }
 function onBarcode(code){
   code = String(code).replace(/\D/g, '');
   if (!/^\d{8,14}$/.test(code)) return;
-  stopScan();
-  el('scan-note').textContent = 'Found ' + code + ' — looking it up…';
+  /* One you have already added needs no lookup. */
+  for (var i = 0; i < (S.custom || []).length; i++){
+    if (S.custom[i].code !== code) continue;
+    if (newFoodMeal){ searchTarget = newFoodMeal; openQty(borrowMicros(S.custom[i])); }
+    else openCustom(i);
+    toast('Already in your foods.');
+    return;
+  }
+  /* The camera is held rather than stopped, so a miss can go straight on to
+     the panel without asking the phone for it again. */
+  if (scan) scan.hold = true;
+  var seq = ++scanSeq;
+  scanNote('Found ' + code + ' — looking it up…');
   /* v3 is the current product read; v2 is deprecated but still answers, and
      is worth one try before giving up on a code that scanned cleanly. */
   var px = offProxy('read', 'code', code);
@@ -13968,14 +14052,23 @@ function onBarcode(code){
       var p = (j && j.product) || (j && j.hits && j.hits[0]) || null;
       var f = p ? offToFood(p, 0) : null;
       if (!f) throw new Error('not in the database');
-      closeSheet();
+      if (seq !== scanSeq) return;
       fillNewFood(f, code);
       toast('Found ' + f.name);
     })
     .catch(function(){
-      closeSheet();
+      if (seq !== scanSeq) return;
+      if (scan) scan.hold = false;
+      /* The pack is in your hand and the panel is on it, so that is the next
+         step, with the barcode kept for the food it turns into. */
+      if (scan && signedIn() && navigator.onLine !== false){
+        scanKeep = {name:(scanKeep || {}).name, code:code};
+        setScanMode('panel');
+        scanNote('Barcode not found. Scan the nutrition panel instead.');
+        return;
+      }
       fillNewFood(null, code);
-      toast('Barcode ' + code + ' is not in Open Food Facts — type the panel.');
+      toast('Barcode ' + code + ' was not found. Type the panel in.');
     });
 }
 /* One form, two jobs. Opened empty it adds a food; opened on one of yours it
@@ -14068,8 +14161,10 @@ function openCustom(i){
   customIdx = (typeof i === 'number' && S.custom[i]) ? i : null;
   var c = customIdx === null ? null : S.custom[customIdx];
   el('c-title').textContent = c ? 'Edit food' : 'New food';
-  el('c-save').textContent = c ? 'Save changes' : 'Save food';
+  el('c-save').textContent = c ? 'Save changes' : newFoodMeal ? 'Save and set amount' : 'Save food';
   el('c-scan').hidden = !!c;
+  el('c-scan').classList.remove('ghost');
+  el('c-scan-lbl').textContent = 'Scan nutrition panel';
   press('c-basis', 'basis', '100');
   el('c-serve-wrap').hidden = true;
   el('c-name').value = c ? c.name : '';
@@ -14101,11 +14196,7 @@ function openCustom(i){
 /* Drop whatever was found into the New food form so it can be checked and
    corrected against the pack before saving. */
 function fillNewFood(f, code){
-  customIdx = null;
-  el('c-title').textContent = 'New food';
-  el('c-save').textContent = 'Save food';
-  el('c-scan').hidden = false;
-  sheet('sh-custom');
+  openCustom(null);          /* clears whatever the form last held */
   el('c-name').value = f ? f.name : '';
   el('c-code').value = code || '';
   press('c-basis', 'basis', '100');
@@ -14119,7 +14210,7 @@ function fillNewFood(f, code){
   el('c-hint').innerHTML = f
     ? 'Pulled from Open Food Facts for <strong>' + esc(code) + '</strong>. It is crowd-sourced ' +
       'and often wrong &mdash; check it against the panel before saving.'
-    : 'Nothing in Open Food Facts for <strong>' + esc(code) + '</strong>. Type the panel and it is ' +
+    : 'Nothing came back for <strong>' + esc(code) + '</strong>. Type the panel and it is ' +
       'saved here for next time.';
 }
 
@@ -14130,12 +14221,9 @@ function fillNewFood(f, code){
    goes to a model, through the same Supabase function this account already
    uses, and comes back a field at a time.
 
-   Two things make it feel like the scanner rather than like a form submission.
-   The camera keeps running the whole time — the barcode decoder is still
-   working while you line up the panel, and a barcode crossing the frame still
-   wins, because a database hit beats a photograph. And the answer streams: one
-   JSON object per line, each line completing a field, so the form fills in
-   front of you rather than arriving all at once at the end.
+   The answer streams: one JSON object per line, each line completing a field,
+   so the form fills in front of you rather than arriving all at once at the
+   end.
    ------------------------------------------------------------------------- */
 var PANEL_MODEL = 'claude-opus-5';
 
@@ -14387,6 +14475,9 @@ function readPanel(dataUrl){
   customOwnMicro = null; customOwnExtra = null;
   customLiquid = false; customServeG = 0; customForm = ''; panelUnitLabels();
   panelStatus('Reading the panel…', true);
+  /* From here the thing to press is Save; a retake is the fallback. */
+  el('c-scan').classList.add('ghost');
+  el('c-scan-lbl').textContent = 'Scan the panel again';
   var b64 = dataUrl.split(',')[1] || '';
 
   return sbEnsureToken().then(function(){
@@ -14817,7 +14908,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-88';
+var APP_VERSION = '2026.12.28-89';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -15657,7 +15748,7 @@ function bind(){
       return;
     }
     var nf = t.closest('[data-newfood]');
-    if (nf){ openCustom(null); return; }
+    if (nf){ newFoodMeal = searchTarget; openScan(nf.dataset.newfood); return; }
     var os = t.closest('[data-offsearch]');
     if (os){ offSearch(el('q').value.trim()); return; }
     if (t.closest('#off-test')){ offSelfTest(); return; }
@@ -15753,11 +15844,17 @@ function bind(){
   bindDrag();
   bindSubs();
   el('c-scan').addEventListener('click', function(){
-    sheet('sh-scan'); el('scan-manual').value = ''; startScan();
+    openScan('panel', {name:el('c-name').value, code:el('c-code').value});
   });
+  el('scan-mode').addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-scanmode]'); if (!b) return;
+    if (scan) scan.hold = false;
+    setScanMode(b.dataset.scanmode);
+  });
+  el('scan-type').addEventListener('click', typeNewFood);
   el('scan-go').addEventListener('click', function(){
     var v = (el('scan-manual').value || '').replace(/\D/g, '');
-    if (!/^\d{8,14}$/.test(v)){ el('scan-note').textContent = 'A barcode is 8 to 14 digits.'; return; }
+    if (!/^\d{8,14}$/.test(v)){ scanNote('A barcode is 8 to 14 digits.'); return; }
     onBarcode(v);
   });
   el('rec-save').addEventListener('click', function(){
@@ -15811,22 +15908,21 @@ function bind(){
     }, null, restore);
   });
   el('scan-panel').addEventListener('click', function(){
+    if (!signedIn()){ renderDataSheet(); sheet('sh-data'); return; }
     var video = el('scan-video');
-    if (!scan || video.readyState < 2){ toast('Let the camera start first.'); return; }
-    if (!auth || !auth.access_token){
-      toast('Reading a panel needs you signed in.');
-      return;
-    }
-    el('scan-note').textContent = 'Hold still…';
+    if (!scan || video.readyState < 2){ toast(scanErr || 'Let the camera start first.'); return; }
+    var seq = ++scanSeq;
+    el('scan-panel').disabled = true;
+    scanNote('Hold still…');
     captureSharpest(video).then(function(shot){
-      stopScan();
-      openCustom(null);
+      if (seq !== scanSeq) return;             /* closed or switched meanwhile */
+      typeNewFood();
       if (!shot.data){ panelStatus('The camera gave nothing back.', false); return; }
       readPanel(shot.data);
     });
   });
   el('scan-torch').addEventListener('click', toggleTorch);
-  el('btn-newfood').addEventListener('click', function(){ openCustom(null); });
+  el('btn-newfood').addEventListener('click', function(){ newFoodMeal = null; openScan('panel'); });
   el('btn-data').addEventListener('click', function(){ renderDataSheet(); sheet('sh-data'); });
   el('btn-foods').addEventListener('click', function(){ renderFoodView(); sheet('sh-foods'); });
   el('csv-in').addEventListener('change', function(ev){
@@ -15906,6 +16002,12 @@ function bind(){
     el('c-hint').innerHTML = '';
     renderFoodView(); renderCats(); closeSheet();
     toast('“' + name + '” ' + (editing ? 'updated.' : 'saved.'));
+    /* Made on the way to a meal, so carry on to it rather than leave you to
+       search for the thing you just typed in. */
+    if (!editing && newFoodMeal){
+      searchTarget = newFoodMeal; newFoodMeal = null;
+      openQty(borrowMicros(food));
+    }
   });
 
   /* running */
