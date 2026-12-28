@@ -8,19 +8,27 @@ import { app, assert, entry, sync, boot, BODY } from './lib.mjs';
 const KC = 4.184;
 const ZOE = { id: 'c1', name: 'Zoe' }, MAX = { id: 'c2', name: 'Max' };
 
-/* The five functions in tools/db/coaches.sql, as far as the app can tell. */
+/* The functions in tools/db/coaches.sql and coaches_accept.sql, as far as the app can tell. */
 function coaching(server, { isCoach = false, coaches = [ZOE, MAX], mine = null, people = [], data = {} } = {}) {
   const s = { mine, calls: [] };
-  const state = () => ({ is_coach: isCoach, coaches, mine: s.mine });
+  const state = () => ({ is_coach: isCoach, coaches, mine: s.mine,
+                         waiting: people.filter(p => p.accepted === false).length });
   server.rpc = {
     et_coach_state: state,
     et_choose_coach: a => {
       s.calls.push(a);
       const c = coaches.find(x => x.id === a.p_coach);
-      s.mine = c ? { ...c, as: a.p_name, since: '2026-12-28T00:00:00Z' } : null;
+      s.mine = c ? { ...c, as: a.p_name, since: '2026-12-28T00:00:00Z', accepted: false } : null;
       return state();
     },
     et_coach_people: () => people,
+    et_answer_person: a => {
+      s.calls.push(a);
+      const i = people.findIndex(p => p.id === a.p_user && p.accepted === false);
+      if (i < 0) throw new Error('That request is no longer there');
+      if (a.p_accept) people[i] = { ...people[i], ...s.after, accepted: true }; else people.splice(i, 1);
+      return people;
+    },
     et_coach_person: a => { s.calls.push(a); if (!data[a.p_user]) throw new Error('not sharing'); return data[a.p_user]; },
   };
   return s;
@@ -42,7 +50,7 @@ const client = (page, food = 'Porridge') => page.evaluate(([e, body, KC, food]) 
   return { profile: { ...body, sex: 'f', wt: 60, unit: 'kj' }, coach: null, weights, days };
 }, [entry(), BODY, KC, food]);
 const person = (page, over = {}) => page.evaluate(o => ({ id: 'p1', name: 'Sam', email: 'sam@example.com',
-  kg: 60, since: '2026-12-01T00:00:00Z', logged: lastDays(10, todayISO()), ...o }), over);
+  kg: 60, since: '2026-12-01T00:00:00Z', logged: lastDays(10, todayISO()), accepted: true, ...o }), over);
 const text = (page, sel) => page.locator(sel).innerText();
 
 app('without the functions on the server nothing about coaching shows, and sync still works', async ({ open, server }) => {
@@ -61,13 +69,18 @@ app('someone with an account chooses a coach by name, is told what is shared, an
   assert.deepEqual(await card.locator('option').allInnerTexts(), ['No coach', 'Zoe', 'Max']);
   assert.equal(await card.locator('[data-co-share]').count(), 0, 'nothing to agree to until one is picked');
   await card.locator('select').selectOption('c1');
-  assert.match(await card.innerText(), /Zoe will see your name and email.*weigh-ins.*90 days/s);
+  assert.match(await card.innerText(), /Zoe gets your name and email, and has to accept.*weigh-ins.*90 days/s);
   assert.equal(await card.locator('[data-co-share]').isDisabled(), true, 'a name first');
   assert.equal(s.calls.length, 0, 'picking from the list shares nothing by itself');
   await card.locator('input').fill('Sam');
   await card.locator('[data-co-share]').click();
   await page.waitForFunction(() => coState.mine);
   assert.deepEqual(s.calls, [{ p_coach: 'c1', p_name: 'Sam' }]);
+  assert.match(await card.innerText(), /Waiting.*Waiting for Zoe to accept.*nothing else yet.*Cancel the request/s);
+  s.mine.accepted = true;                                    // Zoe accepts, and the app is looked at again
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => coState.mine.accepted);
+  assert.match(await card.innerText(), /Sharing.*Zoe can see your name and email.*Stop sharing with Zoe/s);
   await card.locator('[data-co-stop]').click();
   await page.waitForFunction(() => !coState.mine);
   assert.equal(s.calls.at(-1).p_coach, null);
@@ -130,6 +143,40 @@ app('a coach switches to their people and back, and reads a diary', async ({ ope
   assert.equal(await page.locator('nav.tabs').isVisible(), true);
 });
 
+app('a coach accepts or declines a request, and cannot open one before that', async ({ open, server }) => {
+  const srv = server(), people = [];
+  const s = coaching(srv, { isCoach: true, people });
+  const page = await open({ server: srv });
+  const ask = { accepted: false, kg: null, logged: [] };
+  people.push(await person(page, ask), await person(page, { ...ask, id: 'p2', name: 'Kim', email: 'kim@example.com' }));
+  await sync(page);
+  await page.waitForFunction(() => coState);
+  const tab = page.locator('#role-bar [data-role="coach"]');
+  assert.equal(await tab.innerText(), 'Coaching (2)', 'seen without a notification');
+  await tab.click();
+  await page.click('[data-co-yes="p1"]:enabled');
+  await page.waitForSelector('[data-co-person="p1"]');
+  assert.deepEqual(s.calls, [{ p_user: 'p1', p_accept: true }]);
+  assert.equal(await page.locator('[data-co-person="p2"]').count(), 0);
+  assert.equal(await tab.innerText(), 'Coaching (1)');
+  await page.click('[data-co-no="p2"]');
+  await page.waitForFunction(() => coList.length === 1);
+  assert.deepEqual(s.calls.at(-1), { p_user: 'p2', p_accept: false });
+  assert.equal(await tab.innerText(), 'Coaching');
+});
+
+app('a request taken back before the answer leaves the list', async ({ open, server }) => {
+  const srv = server(), people = [];
+  coaching(srv, { isCoach: true, people });
+  const page = await signedIn(open, srv);
+  people.push(await person(page, { accepted: false, logged: [] }));
+  await page.click('#role-bar [data-role="coach"]');
+  await page.waitForSelector('[data-co-yes="p1"]');
+  people.length = 0;
+  await page.click('[data-co-yes="p1"]');
+  await page.waitForSelector('#v-coach >> text=Nobody has chosen you yet');
+});
+
 app('reading a client changes nothing of the coach\'s, on the phone or the server', async ({ open, server }) => {
   const srv = server(), data = {}, people = [];
   coaching(srv, { isCoach: true, people, data });
@@ -167,7 +214,7 @@ app('markup in a client\'s data does not run on the coach\'s page', async ({ ope
     day.workouts = [{ type: 'strength', name: bad, sets: bad, reps: bad, load: 1, mins: bad, summary: bad, kj: 1 }];
   }
   d.profile.goal = bad; d.weights[0].smmUnit = bad;
-  data.p1 = d; people.push(await person(page, { name: bad, email: bad }));
+  data.p1 = d; people.push(await person(page, { name: bad, email: bad }), await person(page, { id: bad, name: bad, email: bad, accepted: false }));
   await page.evaluate(async () => {
     coRole('coach'); await coPeople(); await coOpen('p1');
     for (const p of ['overview', 'diary', 'report']) { coPane = p; coRender(); }

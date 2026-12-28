@@ -15789,7 +15789,7 @@ function renderOffResults(q, via){
 /* Bumped on every deploy. When something fails, knowing which build is
    actually loaded is the difference between debugging the bug and debugging
    a stale cache. */
-var APP_VERSION = '2026.12.28-98';
+var APP_VERSION = '2026.12.28-99';
 var SB_URL = 'https://lsrxqviwgqjpuzzcqcpu.supabase.co';
 var SB_KEY = 'sb_publishable_0lk-0UAlfW-tALEgPiqFHg_8vF9Hp63';
 var AUTH_KEY = 'eatandtrain.auth';
@@ -17529,18 +17529,19 @@ function obVerify(){
 
 /* ------------------------------- coaching ---------------------------------
    Not to be confused with S.coach, which is the weekly target adjustment. This
-   is a person: someone picks them by name, and from then on they can read that
-   someone's diary until it is switched off again.
+   is a person: someone picks them by name, and once they accept they can read
+   that someone's diary until it is switched off again.
 
    The server decides all of it — who is a coach, who shares with whom — in
-   tools/db/coaches.sql. Nothing here grants anything; it asks, and shows what
+   tools/db/coaches.sql and coaches_accept.sql. Nothing here grants anything; it asks, and shows what
    comes back. What a coach reads is held in memory and never written to this
    device, and never goes anywhere near S as it is saved. */
 var coFor = null;                        // whose answer coState is
-var coState = null;                      // {is_coach, coaches:[{id,name}], mine:{id,name,as,since}|null}
+var coState = null;                      // {is_coach, waiting, coaches:[{id,name}], mine:{id,name,as,since,accepted}|null}
 var coDraft = {id:'', name:''};
 var coBusy = false, coMsg = '';
-var coList = null, coErr = '';           // the people who share with you
+var coList = null, coErr = '';           // the people who share with you, or have asked to
+var coAsking = '';                       // the request being answered
 var coWho = null, coData = null;         // the one that is open, and their data
 var coPane = 'overview', coDay = '', coEnd = '';
 var coReading = false;
@@ -17550,7 +17551,7 @@ function coCall(fn, body){ return sbRest('rpc/' + fn, {method:'POST', body:body 
 
 function coReset(){
   coFor = null; coState = null; coDraft = {id:'', name:''}; coMsg = '';
-  coList = null; coWho = null; coData = null; coErr = '';
+  coList = null; coWho = null; coData = null; coErr = ''; coAsking = '';
   coRole('me'); coRenderMine();
   el('role-bar').hidden = true;
 }
@@ -17571,13 +17572,27 @@ function coTake(st){
   coState = st;
   coDraft = {id:'', name:(st.mine && st.mine.as) || coDraft.name || S.profile.name || ''};
   el('role-bar').hidden = !st.is_coach;
+  coCount(st.waiting);
   if (!st.is_coach) coRole('me');
   else if (pushJoined) coRole('coach');
   pushJoined = false;
   coRenderMine();
 }
 
+/* How many are waiting, on the switch, for a coach whose phone never rang. */
+function coCount(n){
+  coState.waiting = n || 0;
+  el('role-bar').querySelector('[data-role="coach"]').textContent = 'Coaching' + (n ? ' (' + n + ')' : '');
+}
+/* An answer comes while the app is in the background, on either side of it. */
+function coRefresh(){
+  if (document.hidden || !auth || !coState || coBusy || coDraft.id) return;
+  if (coState.is_coach || coPending()) coLoad();
+  if (document.body.classList.contains('coaching') && !coWho && !coAsking) coPeople();
+}
+
 /* --- choosing one --- */
+function coPending(){ return !!(coState && coState.mine && coState.mine.accepted === false); }
 function coOffered(){ return !!(coState && coState.coaches.length); }
 /* Signed out there is no telling whether anyone is on offer, so it is asked. */
 function coToAsk(){ return !auth || (coOffered() && !coState.mine); }
@@ -17599,7 +17614,7 @@ function coName(id){
   var c = coState.coaches.filter(function(x){ return x.id === id; })[0];
   return c ? c.name : '';
 }
-function coShareLabel(){ return coBusy ? 'Saving…' : 'Share with ' + esc(coName(coDraft.id)); }
+function coShareLabel(){ return coBusy ? 'Saving…' : 'Ask ' + esc(coName(coDraft.id)); }
 function coForm(){
   return '<label class="f"><span>Coach</span><select data-co="id">' +
       '<option value="">No coach</option>' +
@@ -17610,26 +17625,31 @@ function coForm(){
     (coDraft.id
       ? '<label class="f"><span>Your name</span><input data-co="name" type="text" maxlength="60" ' +
           'autocomplete="name" value="' + esc(coDraft.name) + '"></label>' +
-        '<p class="note">' + coTerms(coName(coDraft.id)) + '</p>'
+        '<p class="note">' + coTerms(coName(coDraft.id), true) + '</p>'
       : '') +
     (coMsg ? '<p class="hint" role="status">' + esc(coMsg) + '</p>' : '');
 }
-function coTerms(name){
-  return '<strong>' + esc(name) + '</strong> will see your name and email, your body details and ' +
+function coTerms(name, asking){
+  var who = '<strong>' + esc(name) + '</strong>';
+  return (asking ? who + ' gets your name and email, and has to accept. Until then they see nothing else. ' +
+      'After that they can see your body details and ' : who + ' can see your name and email, your body details and ') +
     'weigh-ins, and the last ' + CO_DAYS + ' days of your diary: food, water, training and steps. ' +
     'They can read it, not change it. You can stop at any time under Me.';
 }
 function coRenderMine(){
   var card = el('mycoach-card');
-  var mine = coState && coState.mine;
+  var mine = coState && coState.mine, wait = coPending();
   card.hidden = !mine && !coOffered();
   if (card.hidden) return;
-  el('mycoach-state').textContent = mine ? 'Sharing' : 'None';
+  el('mycoach-state').textContent = wait ? 'Waiting' : mine ? 'Sharing' : 'None';
   el('mycoach-body').innerHTML = mine
-    ? '<p class="note">' + coTerms(mine.name).replace(' will see ', ' can see ') + '</p>' +
+    ? '<p class="note">' + (wait
+        ? 'Waiting for <strong>' + esc(mine.name) + '</strong> to accept. They can see your name and email, ' +
+          'and nothing else yet.'
+        : coTerms(mine.name)) + '</p>' +
       (coMsg ? '<p class="hint" role="status">' + esc(coMsg) + '</p>' : '') +
       '<button class="btn sm ghost" data-co-stop="1" style="margin-top:10px;width:100%"' +
-        (coBusy ? ' disabled' : '') + '>Stop sharing with ' + esc(mine.name) + '</button>'
+        (coBusy ? ' disabled' : '') + '>' + (wait ? 'Cancel the request' : 'Stop sharing with ' + esc(mine.name)) + '</button>'
     : coForm() + (coDraft.id
       ? '<button class="btn" data-co-share="1" style="margin-top:10px"' + (coCanShare() ? '' : ' disabled') +
         '>' + coShareLabel() + '</button>' : '');
@@ -17640,11 +17660,13 @@ function coRedraw(){
   if (!el('onboard').hidden && obStep === 'coach') renderOnboard();
 }
 function coChoose(id, name){
+  var asked = coPending();
   coBusy = true; coMsg = ''; coRedraw();
   return coCall('et_choose_coach', {p_coach:id, p_name:name}).then(function(st){
     coBusy = false;
     coTake(st);
-    toast(st.mine ? 'Sharing with ' + st.mine.name + '.' : 'Stopped sharing.');
+    toast(coPending() ? 'Asked ' + st.mine.name + '. They need to accept.' :
+      st.mine ? 'Sharing with ' + st.mine.name + '.' : asked ? 'Request cancelled.' : 'Stopped sharing.');
     if (!el('onboard').hidden && obStep === 'coach') obGo('done');
     /* Whatever is still waiting on this phone is what they will want to see. */
     if (st.mine) scheduleSync();
@@ -17665,10 +17687,33 @@ function coRole(r){
   switchView('coach');
   coPeople();
 }
+function coTakePeople(l){
+  coList = coClean(l || []);
+  coCount(coList.filter(coAsks).length);
+}
+function coAsks(p){ return p.accepted === false; }
+function coAnswer(id, yes){
+  var p = coList.filter(function(x){ return x.id === id; })[0];
+  if (!p || coAsking) return;
+  var uid = auth && auth.user_id;
+  coAsking = id; coRender();
+  return coCall('et_answer_person', {p_user:id, p_accept:yes}).then(function(l){
+    if (!auth || auth.user_id !== uid) return;
+    coAsking = ''; coTakePeople(l);
+    toast(yes ? 'You are now coaching ' + p.name + '.' : 'Declined.');
+    if (!coWho) coRender();
+  }).catch(function(e){
+    if (!auth || auth.user_id !== uid) return;
+    coAsking = '';
+    toast('That did not save. ' + syncErr(e));
+    /* Most likely they took it back, so look again. */
+    if (!coWho) return coPeople();
+  });
+}
 function coPeople(){
   coWho = null; coData = null; coErr = '';
   coRender();
-  return coCall('et_coach_people').then(function(l){ coList = coClean(l || []); })
+  return coCall('et_coach_people').then(coTakePeople)
     .catch(function(e){ coErr = syncErr(e); })
     .then(function(){ if (!coWho) coRender(); });
 }
@@ -17772,17 +17817,42 @@ function coPeopleHtml(){
   if (coErr) return head + '<p class="note" style="padding:8px 0 14px">' + esc(coErr) + '</p>' +
     '<button class="btn sm ghost" data-co-retry="1">Try again</button>';
   if (!coList) return head + '<p class="note" style="padding:8px 0">Loading…</p>';
-  if (!coList.length) return head + '<p class="note" style="padding:8px 0">Nobody has chosen you yet. ' +
-    'People pick their coach when they set up, or later under Me.</p>';
+  var asks = coList.filter(coAsks), mine = coList.filter(function(p){ return !coAsks(p); });
+  if (!coList.length) return head + '<p class="note" style="padding:8px 0 14px">Nobody has chosen you yet. ' +
+    'People pick their coach when they set up, or later under Me.</p>' + coNudgeHtml();
+  var requests = asks.map(function(p){
+    var off = coAsking ? ' disabled' : '';
+    return '<div class="card"><div class="card-head"><h2>' + esc(p.name) + '</h2>' +
+        '<span class="right">New request</span></div>' +
+      '<p class="note" style="margin-bottom:11px;overflow-wrap:anywhere">' + esc(p.email) + ' wants you as their coach. ' +
+        'Accept to see their diary and weigh-ins.</p>' +
+      '<div class="btnrow"><button class="btn ghost" data-co-no="' + esc(p.id) + '" aria-label="Decline ' + esc(p.name) +
+        '" style="flex:1"' + off + '>Decline</button>' +
+      '<button class="btn" data-co-yes="' + esc(p.id) + '" aria-label="Accept ' + esc(p.name) +
+        '" style="flex:1"' + off + '>' + (coAsking === p.id ? 'Saving…' : 'Accept') + '</button></div></div>';
+  }).join('');
   var week = lastDays(7, shiftISO(todayISO(), -1));
-  return head + '<div class="pane">' + coList.map(function(p){
+  return head + requests + (mine.length ? '<div class="pane">' + mine.map(function(p){
     var n = week.filter(function(d){ return p.logged.indexOf(d) >= 0; }).length;
     return '<button class="row" data-co-person="' + esc(p.id) + '"><span class="row-main">' +
       '<span class="t" style="display:block">' + esc(p.name) + '</span>' +
       '<span class="s" style="display:block">' + n + ' of the last 7 days · ' +
         coWhen(p.logged[p.logged.length - 1]) + '</span></span>' +
       '<span class="row-kj">' + (p.kg ? g(+p.kg, 1) + ' kg' : '—') + '</span></button>';
-  }).join('') + '</div>';
+  }).join('') + '</div>' : '') + coNudgeHtml();
+}
+/* A request only rings on a phone with notifications on. Turned on from here
+   it is for that alone, with no meal times set. */
+function coNudgeHtml(){
+  var can = pushSupport();
+  if (can === 'no' || (can === 'yes' && pushLoad() && Notification.permission === 'granted')) return '';
+  return '<p class="hint" style="margin:14px 0 9px">' + (can === 'install'
+      ? 'To be told when someone asks for you, add TrueCount to your home screen and open it from there.'
+      : Notification.permission === 'denied'
+        ? 'Notifications are blocked for TrueCount, so you will not be told when someone asks for you.'
+        : 'This device will not tell you when someone asks for you.') + '</p>' +
+    (can === 'yes' && Notification.permission !== 'denied'
+      ? '<button class="btn sm ghost" data-co-ring="1"' + (pushBusy ? ' disabled' : '') + '>Turn on notifications</button>' : '');
 }
 function coLine(k, note, v){
   return '<div class="readout"><div class="k">' + k + (note ? '<em>' + note + '</em>' : '') +
@@ -17876,6 +17946,9 @@ function bindCoaching(){
     var b = ev.target.closest('button'); if (!b) return;
     var d = b.dataset;
     if (d.coBack || d.coRetry) coPeople();
+    else if (d.coYes) coAnswer(d.coYes, true);
+    else if (d.coNo) coAnswer(d.coNo, false);
+    else if (d.coRing) pushOn(true);
     else if (d.coPerson) coOpen(d.coPerson);
     else if (d.coPane){ coPane = d.coPane; coRender(); }
     else if (d.coStep){ coDay = shiftISO(coDay, +d.coStep); coRender(); }
@@ -17887,6 +17960,7 @@ function bindCoaching(){
     coEnd = !v ? shiftISO(t, -1) : v > t ? t : v;
     ev.target.value = coEnd;
   });
+  document.addEventListener('visibilitychange', coRefresh);
   /* The chooser, wherever it is drawn. */
   document.addEventListener('change', function(ev){
     if (!ev.target.dataset || ev.target.dataset.co !== 'id') return;
@@ -18015,24 +18089,29 @@ function pushSend(p, sub){
 function pushDrop(endpoint){
   return sbRest('et_push?endpoint=eq.' + encodeURIComponent(endpoint), {method:'DELETE'});
 }
-function pushOn(){
+function pushOn(bare){                    // bare: no reminders of your own, only news as a coach
   if (pushBusy) return;
-  pushBusy = true; renderPush();
+  function show(){
+    renderPush();
+    if (document.body.classList.contains('coaching') && !coWho) coRender();
+  }
+  pushBusy = true; show();
   /* Asked first and straight from the tap: Safari refuses the question if
      anything is waited on before it. */
   Notification.requestPermission().then(function(ans){
     if (ans !== 'granted') return;
     var p = {breakfast:'09:00', lunch:'13:30', dinner:'20:00', weigh:'07:00', weigh_dow:'', endpoint:''};
+    if (bare) PUSH_KINDS.forEach(function(x){ p[x[0]] = ''; });
     /* An address left over from another account or an old key is no use. */
     return pushUnsubscribe().then(pushSubscribe).then(function(sub){
       pushStore(p);
       return pushSend(p, sub);
-    }).then(function(){ toast('Reminders are on.'); });
+    }).then(function(){ toast(bare ? 'Notifications are on.' : 'Reminders are on.'); });
   }).catch(function(){
     pushStore(null);
     pushUnsubscribe().catch(function(){});
     toast('Could not turn reminders on. Check your connection and try again.');
-  }).then(function(){ pushBusy = false; renderPush(); });
+  }).then(function(){ pushBusy = false; show(); });
 }
 function pushOff(){
   var p = pushLoad();

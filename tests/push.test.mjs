@@ -198,6 +198,16 @@ phone('a coach is taken to their people by a nudge, and back to their own diary 
   assert.equal(await on(), true);
 });
 
+phone('a coach can turn on notifications from their list without setting any meal times', async ({ launch, calls }) => {
+  const p = await launch();
+  await p.evaluate(() => { coTake({ is_coach: true, coaches: [], mine: null }); coRole('coach'); });
+  await p.click('[data-co-ring]');
+  await until(() => rows(calls).length === 1, 'nothing reached the server');
+  const [row] = rows(calls);
+  assert.deepEqual([row.breakfast, row.lunch, row.dinner, row.weigh], [null, null, null, null]);
+  await until(async () => !await p.locator('[data-co-ring]').count(), 'still offered');
+});
+
 phone('the worker shows what it is sent, and something even when that is nothing', async ({ ctx, launch }) => {
   await ctx.grantPermissions(['notifications'], { origin: new URL(url).origin });
   const p = await launch();
