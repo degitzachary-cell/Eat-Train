@@ -185,6 +185,19 @@ phone('a tap while the app is open on an old day moves it to today', async ({ la
   assert.ok(await p.locator('#sh-search').evaluate(e => e.classList.contains('on')));
 });
 
+phone('a coach is taken to their people by a nudge, and back to their own diary by a reminder', async ({ launch }) => {
+  const p = await launch('#open-joined');
+  const on = () => p.evaluate(() => document.body.classList.contains('coaching'));
+  assert.equal(await on(), false, 'not before the server says this is a coach');
+  await p.evaluate(() => coTake({ is_coach: true, coaches: [], mine: null }));
+  assert.equal(await on(), true);
+  await p.evaluate(() => openReminder('lunch'));
+  assert.equal(await on(), false);
+  assert.ok(await p.locator('#sh-search').evaluate(e => e.classList.contains('on')));
+  await p.evaluate(() => { closeSheet(); openReminder('joined'); });
+  assert.equal(await on(), true);
+});
+
 phone('the worker shows what it is sent, and something even when that is nothing', async ({ ctx, launch }) => {
   await ctx.grantPermissions(['notifications'], { origin: new URL(url).origin });
   const p = await launch();

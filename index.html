@@ -96,6 +96,17 @@ header.top{
   text-transform:uppercase; color:var(--ink-3)}
 .unit-toggle button[aria-pressed="true"]{background:var(--accent); color:var(--accent-ink); font-weight:700}
 
+/* Only a coach sees this: whose diary the screen is about, theirs or a
+   client's. In the header so it is always in the same place, both ways. */
+.role{margin:0 0 9px}
+body.coaching nav.tabs, body.coaching main > .view:not(#v-coach){display:none}
+#v-coach .row{width:100%; text-align:left}
+#v-coach .datebar button{width:36px; height:36px; display:grid; place-items:center; color:var(--ink-2)}
+#v-coach .datebar button:disabled{opacity:.25}
+.co-top{display:flex; align-items:center; gap:10px; padding:14px 0 4px}
+.co-top h2{font-family:var(--disp); font-size:21px; font-weight:400; min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
 /* A new build is ready. In the header, so it moves nothing it could cover. */
 .upd{display:flex; align-items:center; gap:6px; padding:0 0 9px; font-size:13px; color:var(--ink-2)}
 .upd[hidden]{display:none}
@@ -791,6 +802,10 @@ body.dragging{cursor:grabbing}
         </svg>
       </button>
     </div>
+    <div class="seg role" id="role-bar" role="group" aria-label="Whose diary" hidden>
+      <button data-role="me" aria-pressed="true">My diary</button>
+      <button data-role="coach" aria-pressed="false">Coaching</button>
+    </div>
     <div class="upd" id="upd" role="status" hidden>
       <span>A new version is ready.</span>
       <button id="upd-later">Later</button>
@@ -1054,6 +1069,11 @@ body.dragging{cursor:grabbing}
     <p class="hint" id="comp-derived">&mdash;</p>
   </div>
 
+  <div class="card" id="mycoach-card" hidden>
+    <div class="card-head"><h2>Your coach</h2><span class="right" id="mycoach-state"></span></div>
+    <div id="mycoach-body"></div>
+  </div>
+
   </div>
 
   <div class="subpane" data-pane="model">
@@ -1223,6 +1243,9 @@ body.dragging{cursor:grabbing}
   </div>
   </div>
 </section>
+
+<!-- ============ COACHING ============ -->
+<section class="view" id="v-coach"></section>
 
 </main>
 
@@ -8837,6 +8860,7 @@ function load(){
   primeSnap();
 }
 function save(){
+  if (coReading) return;          // S is somebody else's just now; see coRead()
   _adapt = null;
   stampChanges();
   scheduleSync();
@@ -9959,11 +9983,15 @@ function refreshRepSpan(){
     ' &nbsp;·&nbsp; <b>7 days</b> ' + esc(repSpan(end, 7));
 }
 
-function openReport(days){
+/* `endISO` and `who` come from the coach's screen; without them it is your own
+   report, ending on the day picked under Progress. */
+var repWho = '';
+function openReport(days, endISO, who){
   repWindow = days;
-  repEnd = repEndISO();
+  repEnd = endISO || repEndISO();
+  repWho = who || '';
   el('rep-sheet').innerHTML = renderReport(reportData(days, repEnd));
-  el('rep-title').textContent = days + '-day report';
+  el('rep-title').textContent = (repWho ? repWho + ', ' : '') + days + '-day report';
   el('rep').classList.add('on');
   document.body.style.overflow = 'hidden';
   repFit();
@@ -10158,7 +10186,8 @@ function jpegBytes(cv){
 var PT = 72 / 25.4;                 /* points per millimetre */
 function repDeliver(pdf){
   var blob = new Blob([pdf], {type:'application/pdf'});
-  var name = 'truecount-' + repWindow + 'day-' + (repEnd || todayISO()) + '.pdf';
+  var slug = repWho.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  var name = 'truecount-' + (slug ? slug + '-' : '') + repWindow + 'day-' + (repEnd || todayISO()) + '.pdf';
   var file = null;
   try { file = new File([blob], name, {type:'application/pdf'}); } catch(e){}
   if (file && navigator.canShare && navigator.canShare({files:[file]})){
@@ -11949,8 +11978,8 @@ function avgTraining(n){
   return t / n;
 }
 
-function drawEnergyChart(){
-  var svg = el('ch-energy'), W = 340, H = 150, padB = 20, padT = 8, padL = 4;
+function drawEnergyChart(into){
+  var svg = into || el('ch-energy'), W = 340, H = 150, padB = 20, padT = 8, padL = 4;
   var ds = lastDays(14, todayISO());
   var data = ds.map(function(d){ return {d:d, eat:dayTotals(d).kj, burn:dayEnergy(d).burn}; });
   var max = Math.max.apply(null, data.map(function(x){ return Math.max(x.eat, x.burn); }).concat([1]));
@@ -11986,8 +12015,9 @@ function drawEnergyChart(){
   svg.innerHTML = out;
 }
 
-function drawWeightChart(){
-  var svg = el('ch-weight'), W = 340, H = 140, padT = 10, padB = 20, padL = 34, padR = 6;
+function drawWeightChart(into, rateInto){
+  var rate = rateInto || el('wt-rate');
+  var svg = into || el('ch-weight'), W = 340, H = 140, padT = 10, padB = 20, padL = 34, padR = 6;
   var ws = S.weights.slice().sort(function(a,b){ return a.d < b.d ? -1 : 1; }).slice(-60);
   /* An empty chart used to hold a chart's worth of height for one line of
      text, which left a hand's width of nothing above the tab bar. It shrinks
@@ -11996,7 +12026,7 @@ function drawWeightChart(){
   if (ws.length < 2){
     svg.innerHTML = '<text class="axis-txt" x="' + W/2 + '" y="20" text-anchor="middle" ' +
       'style="font-size:11px">Record two or more weigh-ins to see a trend</text>';
-    el('wt-rate').textContent = '—';
+    rate.textContent = '—';
     return;
   }
   var kgs = ws.map(function(w){ return w.kg; });
@@ -12022,8 +12052,8 @@ function drawWeightChart(){
     out += '<line x1="' + padL + '" y1="' + Y(y0).toFixed(1) + '" x2="' + (W-padR) + '" y2="' + Y(y1).toFixed(1) +
            '" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 3" opacity=".8"/>';
     var wk = slope * 7;
-    el('wt-rate').textContent = (wk > 0 ? '+' : '') + g(wk, 2) + ' kg/wk';
-    el('wt-rate').style.color = wk < 0 ? 'var(--fib)' : 'var(--ink-3)';
+    rate.textContent = (wk > 0 ? '+' : '') + g(wk, 2) + ' kg/wk';
+    rate.style.color = wk < 0 ? 'var(--fib)' : 'var(--ink-3)';
   }
   var pts = ws.map(function(w){ return X(w.d).toFixed(1) + ',' + Y(w.kg).toFixed(1); }).join(' ');
   out += '<polyline points="' + pts + '" fill="none" stroke="var(--ink-2)" stroke-width="1.6" ' +
@@ -15192,6 +15222,7 @@ function stampChanges(){
    and pushed straight back, and booking a sync from inside a sync meant one
    edit set the app syncing every four seconds for as long as it stayed open. */
 function persist(){
+  if (coReading) return;
   _adapt = null;
   primeSnap();
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -15419,6 +15450,7 @@ function syncNow(){
     return Promise.all(jobs).then(function(){
       S.lastSync = Date.now(); persist(); _foodCache = null;
       renderAll(); renderSync();
+      if (coFor !== uid) coLoad();
       return {pulled:pulled, pushed:pushed};
     });
   });
@@ -15571,7 +15603,7 @@ function bindSubs(){
 
 function switchView(v){
   VIEW = v;
-  ['today','train','recipes','body','trends'].forEach(function(k){
+  ['today','train','recipes','body','trends','coach'].forEach(function(k){
     el('v-' + k).classList.toggle('on', k === v);
   });
   Array.prototype.forEach.call(el('tabbar').children, function(b){
@@ -16194,7 +16226,7 @@ function bind(){
     }
     if (t.closest('#sync-out')){
       pushForget();                        // while there is still a session to do it with
-      saveAuth(null); renderSync(); renderAccountCard();
+      saveAuth(null); renderSync(); renderAccountCard(); coReset();
       toast('Signed out. Your data stays on this device.');
       closeSheet(); openOnboard('gate');   // back to the front door
       return;
@@ -16237,6 +16269,7 @@ function setUnit(u){
   el('u-kj').setAttribute('aria-pressed', u === 'kj' ? 'true' : 'false');
   el('u-kcal').setAttribute('aria-pressed', u === 'kcal' ? 'true' : 'false');
   renderAll();
+  if (coWho) coRender();
   if (openSheet === 'sh-search') runSearch();
   if (openSheet === 'sh-qty') updateQty();
 }
@@ -16254,7 +16287,7 @@ function setUnit(u){
    over a number until it has enough to compute one honestly. A returning
    account skips it, because the server is already holding that body.
    ------------------------------------------------------------------------- */
-var OB_FLOW = ['you','scale','day','done'];   // the steps that show progress
+var OB_FLOW = ['you','scale','day','coach','done'];   // the steps that show progress
 var obStep = 'welcome', obDraft = null, obBusy = false;
 
 /* 'gate'  — not signed in: the front door, every launch.
@@ -16414,6 +16447,29 @@ function renderOnboard(){
     return;
   }
 
+  /* Asked after the body is saved, so leaving to sign in from here loses
+     nothing, and so the coach has something to look at. */
+  if (obStep === 'coach'){
+    if (!auth){
+      body.innerHTML =
+        '<h2>Your coach</h2>' +
+        '<p class="lede">If you are working with a coach, you can share your diary with them. ' +
+        'That needs an account, because they read it from the server.</p>' +
+        '<button class="btn google" id="ob-google">' + GOOGLE_MARK +
+        '<span style="margin-left:8px">Continue with Google</span></button>' +
+        '<button class="btn outline" data-ob-go="signin" style="margin-top:10px">Use an email code instead</button>';
+      foot.innerHTML = '<button class="btn" data-ob-go="done">Not now</button>';
+      return;
+    }
+    body.innerHTML = '<h2>Your coach</h2>' +
+      '<p class="lede">If you are working with a coach, choose them here. Otherwise carry on.</p>' +
+      coForm();
+    foot.innerHTML = coDraft.id
+      ? '<button class="btn" data-co-share="1"' + (coCanShare() ? '' : ' disabled') + '>' + coShareLabel() + '</button>'
+      : '<button class="btn" data-ob-go="done">Continue without a coach</button>';
+    return;
+  }
+
   /* done — the payoff screen. Show the number they came for, and say which
      model produced it, so it reads as a calculation rather than an oracle. */
   var e = dayEnergy(DAY);
@@ -16457,6 +16513,7 @@ function bindOnboard(){
     if (go){
       var to = go.dataset.obGo;
       if (to === 'day' && obStep === 'scale') { obGo('day'); return; }
+      if (obStep === 'coach') coWant(to === 'signin');
       obGo(to); return;
     }
     var seg = ev.target.closest('[data-obseg] button');
@@ -16464,13 +16521,13 @@ function bindOnboard(){
       obDraft[seg.parentNode.dataset.obseg] = seg.dataset.v;
       renderOnboard(); return;
     }
-    if (ev.target.closest('#ob-google')){ sbOAuth('google'); return; }
+    if (ev.target.closest('#ob-google')){ if (obStep === 'coach') coWant(true); sbOAuth('google'); return; }
     if (ev.target.closest('#ob-adhoc')){
       if (S.profile.onboarded) closeOnboard(); else obGo('you');
       return;
     }
     if (ev.target.closest('#ob-cancel')){ closeOnboard(); return; }
-    if (ev.target.closest('#ob-finish')){ obCommit(); obGo('done'); return; }
+    if (ev.target.closest('#ob-finish')){ obCommit(); obGo(coToAsk() ? 'coach' : 'done'); return; }
     if (ev.target.closest('#ob-start')){ closeOnboard(); switchView('today'); return; }
     if (ev.target.closest('#ob-send')){ obSend(); return; }
     if (ev.target.closest('#ob-verify')){ obVerify(); return; }
@@ -16517,6 +16574,384 @@ function obVerify(){
       ? 'That code did not work. Check it, or send another.'
       : 'Signed in, but the sync did not finish. You can retry it from Me.';
     renderOnboard();
+  });
+}
+
+/* ------------------------------- coaching ---------------------------------
+   Not to be confused with S.coach, which is the weekly target adjustment. This
+   is a person: someone picks them by name, and from then on they can read that
+   someone's diary until it is switched off again.
+
+   The server decides all of it — who is a coach, who shares with whom — in
+   tools/db/coaches.sql. Nothing here grants anything; it asks, and shows what
+   comes back. What a coach reads is held in memory and never written to this
+   device, and never goes anywhere near S as it is saved. */
+var coFor = null;                        // whose answer coState is
+var coState = null;                      // {is_coach, coaches:[{id,name}], mine:{id,name,as,since}|null}
+var coDraft = {id:'', name:''};
+var coBusy = false, coMsg = '';
+var coList = null, coErr = '';           // the people who share with you
+var coWho = null, coData = null;         // the one that is open, and their data
+var coPane = 'overview', coDay = '', coEnd = '';
+var coReading = false;
+var CO_DAYS = 90;                        // how much diary the server sends
+
+function coCall(fn, body){ return sbRest('rpc/' + fn, {method:'POST', body:body || {}}); }
+
+function coReset(){
+  coFor = null; coState = null; coDraft = {id:'', name:''}; coMsg = '';
+  coList = null; coWho = null; coData = null; coErr = '';
+  coRole('me'); coRenderMine();
+  el('role-bar').hidden = true;
+}
+/* Asked once per sign-in, at the end of the first sync. A server without the
+   functions yet, or no signal, leaves the whole feature out of sight. */
+function coLoad(){
+  if (!auth) return Promise.resolve();
+  var uid = auth.user_id;
+  return coCall('et_coach_state').then(function(st){
+    if (!auth || auth.user_id !== uid || !st || !st.coaches) return;
+    if (coFor !== uid) coReset();
+    coFor = uid;
+    coTake(st);
+    coResume();
+  }).catch(function(){});
+}
+function coTake(st){
+  coState = st;
+  coDraft = {id:'', name:(st.mine && st.mine.as) || coDraft.name || S.profile.name || ''};
+  el('role-bar').hidden = !st.is_coach;
+  if (!st.is_coach) coRole('me');
+  else if (pushJoined) coRole('coach');
+  pushJoined = false;
+  coRenderMine();
+}
+
+/* --- choosing one --- */
+function coOffered(){ return !!(coState && coState.coaches.length); }
+/* Signed out there is no telling whether anyone is on offer, so it is asked. */
+function coToAsk(){ return !auth || (coOffered() && !coState.mine); }
+/* Signing in leaves the page, or at least the step. This is how it finds its
+   way back to the question. */
+function coWant(yes){
+  S.ui = S.ui || {};
+  if (yes) S.ui.wantCoach = 1; else delete S.ui.wantCoach;
+  save();
+}
+function coResume(){
+  if (!(S.ui || {}).wantCoach || !coState || !(+S.profile.wt > 0)) return;
+  coWant(false);
+  if (!coToAsk()) return;
+  openOnboard('rerun'); obGo('coach');
+}
+function coCanShare(){ return !coBusy && !!coDraft.id && !!coDraft.name.trim(); }
+function coName(id){
+  var c = coState.coaches.filter(function(x){ return x.id === id; })[0];
+  return c ? c.name : '';
+}
+function coShareLabel(){ return coBusy ? 'Saving…' : 'Share with ' + esc(coName(coDraft.id)); }
+function coForm(){
+  return '<label class="f"><span>Coach</span><select data-co="id">' +
+      '<option value="">No coach</option>' +
+      coState.coaches.map(function(c){
+        return '<option value="' + esc(c.id) + '"' + (c.id === coDraft.id ? ' selected' : '') + '>' +
+          esc(c.name) + '</option>';
+      }).join('') + '</select></label>' +
+    (coDraft.id
+      ? '<label class="f"><span>Your name</span><input data-co="name" type="text" maxlength="60" ' +
+          'autocomplete="name" value="' + esc(coDraft.name) + '"></label>' +
+        '<p class="note">' + coTerms(coName(coDraft.id)) + '</p>'
+      : '') +
+    (coMsg ? '<p class="hint" role="status">' + esc(coMsg) + '</p>' : '');
+}
+function coTerms(name){
+  return '<strong>' + esc(name) + '</strong> will see your name and email, your body details and ' +
+    'weigh-ins, and the last ' + CO_DAYS + ' days of your diary: food, water, training and steps. ' +
+    'They can read it, not change it. You can stop at any time under Me.';
+}
+function coRenderMine(){
+  var card = el('mycoach-card');
+  var mine = coState && coState.mine;
+  card.hidden = !mine && !coOffered();
+  if (card.hidden) return;
+  el('mycoach-state').textContent = mine ? 'Sharing' : 'None';
+  el('mycoach-body').innerHTML = mine
+    ? '<p class="note">' + coTerms(mine.name).replace(' will see ', ' can see ') + '</p>' +
+      (coMsg ? '<p class="hint" role="status">' + esc(coMsg) + '</p>' : '') +
+      '<button class="btn sm ghost" data-co-stop="1" style="margin-top:10px;width:100%"' +
+        (coBusy ? ' disabled' : '') + '>Stop sharing with ' + esc(mine.name) + '</button>'
+    : coForm() + (coDraft.id
+      ? '<button class="btn" data-co-share="1" style="margin-top:10px"' + (coCanShare() ? '' : ' disabled') +
+        '>' + coShareLabel() + '</button>' : '');
+}
+/* The form is on two screens, and only one of them is ever in front. */
+function coRedraw(){
+  coRenderMine();
+  if (!el('onboard').hidden && obStep === 'coach') renderOnboard();
+}
+function coChoose(id, name){
+  coBusy = true; coMsg = ''; coRedraw();
+  return coCall('et_choose_coach', {p_coach:id, p_name:name}).then(function(st){
+    coBusy = false;
+    coTake(st);
+    toast(st.mine ? 'Sharing with ' + st.mine.name + '.' : 'Stopped sharing.');
+    if (!el('onboard').hidden && obStep === 'coach') obGo('done');
+    /* Whatever is still waiting on this phone is what they will want to see. */
+    if (st.mine) scheduleSync();
+  }).catch(function(e){
+    coBusy = false;
+    coMsg = 'That did not save. ' + syncErr(e);
+    coRedraw();
+  });
+}
+
+/* --- the coach's side --- */
+function coRole(r){
+  var on = r === 'coach';
+  if (on === document.body.classList.contains('coaching')) return;
+  document.body.classList.toggle('coaching', on);
+  press('role-bar', 'role', r);
+  if (!on){ coWho = null; coData = null; switchView('today'); return; }
+  switchView('coach');
+  coPeople();
+}
+function coPeople(){
+  coWho = null; coData = null; coErr = '';
+  coRender();
+  return coCall('et_coach_people').then(function(l){ coList = coClean(l || []); })
+    .catch(function(e){ coErr = syncErr(e); })
+    .then(function(){ if (!coWho) coRender(); });
+}
+function coOpen(id){
+  coWho = coList.filter(function(p){ return p.id === id; })[0];
+  if (!coWho) return;
+  coData = null; coErr = ''; coPane = 'overview';
+  coDay = todayISO(); coEnd = shiftISO(todayISO(), -1);
+  coRender(); window.scrollTo(0, 0);
+  return coCall('et_coach_person', {p_user:id}).then(function(d){
+    if (coWho && coWho.id === id) coData = coStateOf(coClean(d), coWho.name);
+  }).catch(function(e){ if (coWho && coWho.id === id) coErr = syncErr(e); })
+    .then(function(){ if (coWho && coWho.id === id) coRender(); });
+}
+
+/* Everything in here was typed by somebody else, or sent by something claiming
+   to be their app, and lands on a page holding the coach's own session. The
+   screens escape what they print, but not every one was written with a
+   stranger's data in mind, so markup is taken out on the way in as well. */
+function coClean(v){
+  if (typeof v === 'string') return v.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”');
+  if (Array.isArray(v)) return v.map(coClean);
+  if (v && typeof v === 'object'){
+    var o = {};
+    Object.keys(v).forEach(function(k){ if (k !== '__proto__') o[coClean(k)] = coClean(v[k]); });
+    return o;
+  }
+  return v;
+}
+/* Their rows in the shape the app's own functions read. */
+function coStateOf(d, name){
+  var st = blankState(), k;
+  for (k in (d.profile || {})) if (d.profile[k] != null) st.profile[k] = d.profile[k];
+  st.profile.name = name;
+  if (d.coach) st.coach = d.coach;
+  st.weights = d.weights || [];
+  Object.keys(d.days || {}).forEach(function(iso){
+    var x = d.days[iso] || {}, m = x.meals || {}, meals = {};
+    MEALS.forEach(function(mm){ meals[mm[0]] = Array.isArray(m[mm[0]]) ? m[mm[0]] : []; });
+    x.meals = meals;
+    x.workouts = Array.isArray(x.workouts) ? x.workouts : [];
+    st.days[iso] = x;
+  });
+  return st;
+}
+/* The energy model, the trend and the report all read S. Rather than teach
+   each of them about a second person, S is lent out for the length of one
+   synchronous call and put back whatever happens. Nothing can be saved while
+   it is out: save() and persist() both look at coReading first. */
+function coRead(fn){
+  var mine = S, adapt = _adapt, theirs = coData.profile.unit;
+  coReading = true;
+  try {
+    S = coData; _adapt = null;
+    return fn();
+  } finally { coData.profile.unit = theirs; S = mine; _adapt = adapt; coReading = false; }
+}
+
+function coWhen(iso){
+  if (!iso) return 'nothing logged yet';
+  var n = daysBetween(iso, todayISO());
+  return n <= 0 ? 'last logged today' : n === 1 ? 'last logged yesterday' : 'last logged ' + n + ' days ago';
+}
+function coRender(){
+  var box = el('v-coach');
+  if (!coWho){ box.innerHTML = coPeopleHtml(); return; }
+  var head = '<div class="co-top"><button class="iconbtn" data-co-back="1" aria-label="Back to people">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16"><path d="M15 5l-7 7 7 7"/></svg>' +
+      '</button><h2>' + esc(coWho.name) + '</h2></div>' +
+    '<p class="hint" style="margin:0 0 4px">' + esc(coWho.email) + ' · ' +
+      coWhen(coWho.logged[coWho.logged.length - 1]) + '</p>';
+  if (!coData){
+    box.innerHTML = head + (coErr
+      ? '<p class="note" style="padding:16px 0">' + esc(coErr) + '</p>' +
+        '<button class="btn sm ghost" data-co-person="' + esc(coWho.id) + '">Try again</button>'
+      : '<p class="note" style="padding:16px 0">Loading…</p>');
+    return;
+  }
+  var tabs = '<div class="subtabs" role="group" aria-label="Sections">' +
+    [['overview','Overview'],['diary','Diary'],['report','Report']].map(function(t){
+      return '<button data-co-pane="' + t[0] + '" aria-pressed="' + (coPane === t[0]) + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+  var unit = S.profile.unit;               // the coach reads in their own
+  try {
+    coRead(function(){
+      S.profile.unit = unit;
+      box.innerHTML = head + tabs +
+        (coPane === 'diary' ? coDiaryHtml() : coPane === 'report' ? coReportHtml() : coOverviewHtml());
+      if (coPane === 'overview'){
+        drawEnergyChart(el('co-energy'));
+        drawWeightChart(el('co-weight'), el('co-rate'));
+      }
+    });
+  } catch(e){
+    /* One malformed entry of theirs should not take the coach's screen down. */
+    box.innerHTML = head + tabs + '<p class="note" style="padding:16px 0">Something in this diary could not be read.</p>';
+  }
+}
+function coPeopleHtml(){
+  var head = '<div class="co-top"><h2>Your people</h2></div>';
+  if (coErr) return head + '<p class="note" style="padding:8px 0 14px">' + esc(coErr) + '</p>' +
+    '<button class="btn sm ghost" data-co-retry="1">Try again</button>';
+  if (!coList) return head + '<p class="note" style="padding:8px 0">Loading…</p>';
+  if (!coList.length) return head + '<p class="note" style="padding:8px 0">Nobody has chosen you yet. ' +
+    'People pick their coach when they set up, or later under Me.</p>';
+  var week = lastDays(7, shiftISO(todayISO(), -1));
+  return head + '<div class="pane">' + coList.map(function(p){
+    var n = week.filter(function(d){ return p.logged.indexOf(d) >= 0; }).length;
+    return '<button class="row" data-co-person="' + esc(p.id) + '"><span class="row-main">' +
+      '<span class="t" style="display:block">' + esc(p.name) + '</span>' +
+      '<span class="s" style="display:block">' + n + ' of the last 7 days · ' +
+        coWhen(p.logged[p.logged.length - 1]) + '</span></span>' +
+      '<span class="row-kj">' + (p.kg ? g(+p.kg, 1) + ' kg' : '—') + '</span></button>';
+  }).join('') + '</div>';
+}
+function coLine(k, note, v){
+  return '<div class="readout"><div class="k">' + k + (note ? '<em>' + note + '</em>' : '') +
+    '</div><div class="v num">' + v + '</div></div>';
+}
+/* The last seven whole days. Today is left out for the reason the report
+   leaves it out: at nine in the morning it is one breakfast. */
+function coOverviewHtml(){
+  var week = lastDays(7, shiftISO(todayISO(), -1));
+  var on = week.filter(function(d){ return dayTotals(d).kj > 0; });
+  var eat = repMean(on.map(function(d){ return dayTotals(d).kj; }));
+  var want = repMean(on.map(function(d){ return dayEnergy(d).target; }));
+  var pro = repMean(on.map(function(d){ return dayTotals(d).p; }));
+  var proWant = macroTargets(want).p;
+  var sess = week.reduce(function(n, d){ return n + dayRO(d).workouts.length; }, 0);
+  var kg = bodyKg(), rate = trendRate(21);
+  var goal = GOALS[S.profile.goal] || GOALS.maintain;
+  var per = 'Average of the days logged';
+  return '<div class="card"><div class="card-head"><h2>Last 7 full days</h2></div>' +
+      coLine('Days logged', '', on.length + ' of 7') +
+      coLine('Eaten', per, on.length ? fmtE(eat, true) : '—') +
+      coLine('Target', per, on.length ? fmtE(want, true) : '—') +
+      coLine('Protein', 'Target ' + (on.length ? g(proWant) + ' g' : '—'), on.length ? g(pro) + ' g' : '—') +
+      coLine('Training sessions', '', sess) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>Body</h2></div>' +
+      coLine('Goal', '', esc(goal.label)) +
+      coLine('Trend weight', '', kg ? g(kg, 1) + ' kg' : '—') +
+      coLine('Rate of change', 'Last three weeks', rate === null ? '—' : (rate > 0 ? '+' : '') + g(rate, 2) + ' kg/wk') +
+      '</div>' +
+    '<div class="card"><div class="card-head"><h2>Energy, last 14 days</h2><span class="right">' +
+      '<span style="color:var(--carb)">eaten</span> · <span style="color:var(--fib)">burnt</span></span></div>' +
+      '<svg class="chart" id="co-energy" viewBox="0 0 340 150" preserveAspectRatio="xMidYMid meet"></svg></div>' +
+    '<div class="card"><div class="card-head"><h2>Weight</h2><span class="right" id="co-rate"></span></div>' +
+      '<svg class="chart" id="co-weight" viewBox="0 0 340 140" preserveAspectRatio="xMidYMid meet"></svg></div>';
+}
+function coStep(dir, label, off){
+  return '<button data-co-step="' + dir + '" aria-label="' + label + '"' + (off ? ' disabled' : '') + '>' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16"><path d="' +
+    (dir < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7') + '"/></svg></button>';
+}
+function coRow(t, s, v){
+  return '<div class="row"><div class="row-main"><div class="t">' + t + '</div>' +
+    (s ? '<div class="s">' + s + '</div>' : '') + '</div><div class="row-kj">' + v + '</div></div>';
+}
+function coDiaryHtml(){
+  var d = dayRO(coDay), e = dayEnergy(coDay), t = dayTotals(coDay), m = macroTargets(e.target);
+  var water = dayWater(coDay).total, steps = dayNetSteps(coDay);
+  var train = d.workouts.map(function(w){
+    return coRow(esc(w.name || 'Session'), sessionSub(w, true), w.kj ? fmtE(w.kj, true) : '—');
+  });
+  if (d.steps > 0) train.push(coRow('Steps outside training', g(steps) + ' steps', fmtE(stepsKj(steps), true)));
+  return '<div class="datebar" style="display:flex;align-items:center;justify-content:space-between">' +
+      coStep(-1, 'Previous day', coDay <= shiftISO(todayISO(), -CO_DAYS)) +
+      '<b style="font-weight:600;font-size:14px">' + repDate(coDay, 1) + '</b>' +
+      coStep(1, 'Next day', coDay >= todayISO()) + '</div>' +
+    '<div class="card">' +
+      coLine('Eaten', 'Target ' + fmtE(e.target, true), fmtE(t.kj, true)) +
+      coLine('Protein', 'Target ' + g(m.p) + ' g', g(t.p) + ' g') +
+      coLine('Carbs', 'Target ' + g(m.c) + ' g', g(t.c) + ' g') +
+      coLine('Fat', 'Target ' + g(m.f) + ' g', g(t.f) + ' g') +
+      coLine('Fibre', '', g(t.fib) + ' g') +
+      coLine('Water', '', water ? fmtMl(water) : '—') + '</div>' +
+    '<div class="pane">' + MEALS.map(function(mm){
+      var list = d.meals[mm[0]];
+      var sum = list.reduce(function(a, x){ return a + x.kj; }, 0);
+      return '<div class="meal"><div class="meal-head"><h3>' + mm[1] + '</h3><span class="kj">' +
+        (sum ? fmtE(sum, true) : '') + '</span></div>' + (list.length ? list.map(function(x){
+          return coRow(esc(x.name), portionLabel(x) + ' · P ' + g(x.p,1) + ' · C ' + g(x.c,1) + ' · F ' + g(x.f,1),
+                       fmtE(x.kj));
+        }).join('') : '<div class="empty">Nothing logged</div>') + '</div>';
+    }).join('') +
+    '<div class="meal"><div class="meal-head"><h3>Training</h3></div>' +
+      (train.join('') || '<div class="empty">Nothing logged</div>') + '</div></div>';
+}
+function coReportHtml(){
+  return '<div class="card"><div class="card-head"><h2>Coach report</h2><span class="right">share or print as PDF</span></div>' +
+    '<p class="note">The same report they can make for themselves: energy, macros, body markers, ' +
+      'micronutrients and training. Always in Calories.</p>' +
+    '<label class="f" style="margin-top:12px"><span>Last day of the report</span>' +
+      '<input type="date" data-co-end="1" value="' + coEnd + '" min="' + shiftISO(todayISO(), -CO_DAYS) +
+      '" max="' + todayISO() + '"></label>' +
+    '<div class="btnrow"><button class="btn sm" data-co-report="3" style="flex:1">3 days</button>' +
+      '<button class="btn sm" data-co-report="7" style="flex:1">7 days</button></div></div>';
+}
+
+function bindCoaching(){
+  el('role-bar').addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-role]'); if (b) coRole(b.dataset.role);
+  });
+  el('v-coach').addEventListener('click', function(ev){
+    var b = ev.target.closest('button'); if (!b) return;
+    var d = b.dataset;
+    if (d.coBack || d.coRetry) coPeople();
+    else if (d.coPerson) coOpen(d.coPerson);
+    else if (d.coPane){ coPane = d.coPane; coRender(); }
+    else if (d.coStep){ coDay = shiftISO(coDay, +d.coStep); coRender(); }
+    else if (d.coReport) coRead(function(){ openReport(+d.coReport, coEnd, coWho.name); });
+  });
+  el('v-coach').addEventListener('change', function(ev){
+    if (!ev.target.dataset.coEnd) return;
+    var v = ev.target.value, t = todayISO();
+    coEnd = !v ? shiftISO(t, -1) : v > t ? t : v;
+    ev.target.value = coEnd;
+  });
+  /* The chooser, wherever it is drawn. */
+  document.addEventListener('change', function(ev){
+    if (!ev.target.dataset || ev.target.dataset.co !== 'id') return;
+    coDraft.id = ev.target.value; coMsg = ''; coRedraw();
+  });
+  document.addEventListener('input', function(ev){
+    if (!ev.target.dataset || ev.target.dataset.co !== 'name') return;
+    coDraft.name = ev.target.value;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-co-share]'), function(b){
+      b.disabled = !coCanShare();
+    });
+  });
+  document.addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-co-share],[data-co-stop]'); if (!b) return;
+    if (b.dataset.coStop) coChoose(null); else if (coCanShare()) coChoose(coDraft.id, coDraft.name.trim());
   });
 }
 
@@ -16573,6 +17008,7 @@ var PUSH_KEY = 'eatandtrain.push';
 var PUSH_KINDS = [['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['weigh','Weigh in']];
 var PUSH_DAYS = ['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'];
 var pushBusy = false;
+var pushJoined = false;                  // a coach's nudge was tapped before the server said who is one
 function pushLoad(){
   try { return JSON.parse(localStorage.getItem(PUSH_KEY) || 'null'); } catch(e){ return null; }
 }
@@ -16737,6 +17173,12 @@ function renderPush(){
    screen before. */
 function openReminder(kind){
   if (!auth || !S.profile.onboarded) return;           // the front door comes first
+  if (kind === 'joined'){
+    if (!coState) pushJoined = true;
+    else if (coState.is_coach){ coRole('me'); coRole('coach'); }   // out and in, so the list is fetched again
+    return;
+  }
+  coRole('me');                                        // a reminder is about your own diary
   DAY = todayISO();
   if (kind === 'weigh'){
     renderAll(); switchView('trends'); setSub('trends', 'weighin');
@@ -16784,6 +17226,7 @@ renderCats();
 bind();
 bindPush();
 bindOnboard();
+bindCoaching();
 backfillRecipeKeys();
 seedRecipes();
 stampRecipeIds();
